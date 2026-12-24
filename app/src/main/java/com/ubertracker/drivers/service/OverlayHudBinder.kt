@@ -116,6 +116,11 @@ class OverlayHudBinder(
         bounds = null
     }
 
+    fun setVisible(visible: Boolean) {
+        show(root, visible)
+        handler.post(::keepOnScreen)
+    }
+
     fun densityChanged(): Boolean = measure().density != area.density
 
     fun onScreenChanged() {
@@ -285,6 +290,7 @@ class OverlayHudBinder(
 
     private fun moveTo(x: Int, y: Int) {
         if (!attached) return
+        if (root.visibility != View.VISIBLE) return recordBounds() // no size to clamp against
         val (newX, newY) = HudLayout.clamp(area, x, y, root.width, root.height)
         if (newX != params.x || newY != params.y) {
             params.x = newX
@@ -298,6 +304,10 @@ class OverlayHudBinder(
 
     private fun recordBounds() {
         if (!attached) return
+        if (root.visibility != View.VISIBLE) {
+            bounds = null
+            return
+        }
         val at = IntArray(2)
         root.getLocationOnScreen(at)
         bounds = Rect(at[0], at[1], at[0] + root.width, at[1] + root.height)

@@ -122,6 +122,16 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        CaptureOverlayService.mainScreenOpen.value = true
+    }
+
+    override fun onStop() {
+        CaptureOverlayService.mainScreenOpen.value = false
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         updater.onResume()
@@ -237,8 +247,8 @@ class MainActivity : ComponentActivity() {
     private fun showOnline(on: Boolean, uber: UberStatus?) {
         label(R.id.status).text = when {
             !on -> "You're offline. Nothing is running."
-            uber != null -> "You're online. ${uber.label}"
-            else -> "You're online."
+            uber != null -> "You're online. ${uber.label}\nThe HUD appears when you leave this screen."
+            else -> "You're online. The HUD appears when you leave this screen."
         }
         findViewById<Button>(R.id.btn_online).apply {
             setText(if (on) R.string.go_offline else R.string.go_online)

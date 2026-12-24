@@ -130,6 +130,8 @@ class CaptureOverlayService : Service(), HudActions {
                 ForegroundAppWatcher(this@CaptureOverlayService) { session.driverPackages }.watch(::onUberStatus)
             }
         }
+        // The main screen shows the same numbers, and the HUD would cover its buttons.
+        scope.launch { mainScreenOpen.collect { hud?.setVisible(!it) } }
         scope.launch {
             refresh()
             waitZone = zones.zoneAt(location.last)?.key
@@ -151,6 +153,7 @@ class CaptureOverlayService : Service(), HudActions {
         } catch (e: RuntimeException) { // permission withdrawn between the check and here
             return false
         }
+        h.setVisible(!mainScreenOpen.value)
         hud = h
         return true
     }
@@ -281,9 +284,7 @@ class CaptureOverlayService : Service(), HudActions {
         if (!isRunning) return
         val offer = OfferParser.parse(text)
         val now = System.currentTimeMillis()
-        val event = stabilizer.feed(offer, now)
-        android.util.Log.i("UICHK", "event $event")
-        when (event) {
+        when (stabilizer.feed(offer, now)) {
             OfferStabilizer.Event.NEW -> onNewOffer(offer, now)
             OfferStabilizer.Event.UPDATE -> onBetterReading(offer)
             OfferStabilizer.Event.NONE -> Unit
@@ -527,6 +528,9 @@ class CaptureOverlayService : Service(), HudActions {
         /** Observed by the main screen. */
         val running: StateFlow<Boolean> get() = liveRunning
         val uberStatus: StateFlow<UberStatus?> get() = liveStatus
+        /** Set by the main screen while it is in front. */
+        val mainScreenOpen = MutableStateFlow(false)
+
         /** What the HUD is showing, or null when offline. */
         val hudState: StateFlow<HudState?> get() = liveHud
 

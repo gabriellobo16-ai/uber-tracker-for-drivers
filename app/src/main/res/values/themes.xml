@@ -4,6 +4,7 @@
         <item name="android:colorPrimary">@color/ink</item>
         <item name="android:colorAccent">@color/neon_green</item>
         <item name="android:windowBackground">@drawable/bg_window</item>
+        <item name="android:colorBackgroundFloating">#1A222C</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
         <item name="android:statusBarColor">@color/ink</item>
