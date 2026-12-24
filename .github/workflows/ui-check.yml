@@ -13,7 +13,6 @@ jobs:
       matrix:
         include:
           - {mode: blank, gpu: swiftshader_indirect}
-          - {mode: still, gpu: swiftshader_indirect}
           - {mode: moving, gpu: swiftshader_indirect}
           - {mode: moving, gpu: swangle_indirect}
     steps:

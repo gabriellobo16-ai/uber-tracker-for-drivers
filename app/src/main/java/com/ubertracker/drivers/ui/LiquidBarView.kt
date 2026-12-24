@@ -2,6 +2,7 @@ package com.ubertracker.drivers.ui
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -23,6 +24,9 @@ import kotlin.math.sin
 /**
  * The HUD's goal bar: a glass tube that fills with moving liquid from left to right, with
  * "$10 out of $198" on top. New earnings count up while the liquid flows forward.
+ *
+ * Each frame is painted into one small bitmap. Sending this many changing curves straight to the
+ * graphics chip was slow enough to delay reading the screen, and the HUD stays up for a whole shift.
  */
 class LiquidBarView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
     private val density = resources.displayMetrics.density
@@ -42,15 +46,14 @@ class LiquidBarView @JvmOverloads constructor(context: Context, attrs: Attribute
         textAlign = Paint.Align.CENTER
         textSize = 14.5f * resources.displayMetrics.scaledDensity
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        setShadowLayer(3 * density, 0f, density, Color.argb(0xE6, 2, 10, 20))
     }
+    private val shadow = Paint(label).apply { setShadowLayer(3 * density, 0f, density, Color.argb(0xE6, 2, 10, 20)) }
     /** A thin dark rim, so white stays crisp over bright liquid. */
     private val rim = Paint(label).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2 * density
         strokeJoin = Paint.Join.ROUND
         color = Color.argb(0x8C, 2, 14, 26)
-        clearShadowLayer()
     }
 
     private var goal = 0.0
@@ -62,6 +65,12 @@ class LiquidBarView @JvmOverloads constructor(context: Context, attrs: Attribute
     /** 0 is calm, 1 is flowing. */
     private var energy = 0f
     private var goldenShader: Boolean? = null
+
+    private var frame: Bitmap? = null
+    private var frameCanvas = Canvas()
+    private var words: Bitmap? = null
+    private var wordsCanvas = Canvas()
+    private var wordsShown = ""
 
     fun setEarnings(earned: Double, dailyGoal: Double) {
         contentDescription = HudText.outOf(earned, dailyGoal)
@@ -92,9 +101,19 @@ class LiquidBarView @JvmOverloads constructor(context: Context, attrs: Attribute
             intArrayOf(Color.TRANSPARENT, Color.argb(0xB3, 255, 244, 200), Color.TRANSPARENT), null, Shader.TileMode.CLAMP,
         )
         goldenShader = null
+        frame = if (w > 0 && h > 0) Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { frameCanvas = Canvas(it) } else null
+        words = if (w > 0 && h > 0) Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { wordsCanvas = Canvas(it) } else null
+        wordsShown = ""
     }
 
     override fun onDraw(canvas: Canvas) {
+        val picture = frame ?: return
+        picture.eraseColor(Color.TRANSPARENT)
+        paintBar(frameCanvas)
+        canvas.drawBitmap(picture, 0f, 0f, null)
+    }
+
+    private fun paintBar(canvas: Canvas) {
         val moving = ValueAnimator.areAnimatorsEnabled()
         val now = now()
         advance(now, moving)
@@ -137,16 +156,23 @@ class LiquidBarView @JvmOverloads constructor(context: Context, attrs: Attribute
         line.strokeWidth = density
         canvas.drawRoundRect(tube, tube.height() / 2, tube.height() / 2, line)
 
-        val text = HudText.outOf(shown, goal)
-        val y = tube.centerY() - (label.ascent() + label.descent()) / 2
-        canvas.drawText(text, tube.centerX(), y, label)
-        canvas.drawText(text, tube.centerX(), y, rim)
-        label.clearShadowLayer()
-        canvas.drawText(text, tube.centerX(), y, label)
-        label.setShadowLayer(3 * density, 0f, density, Color.argb(0xE6, 2, 10, 20))
+        drawWords(HudText.outOf(shown, goal))
+        words?.let { canvas.drawBitmap(it, 0f, 0f, null) }
 
-        // 30 frames a second is smooth here and leaves the phone cooler during a long shift.
-        if (moving && isShown) postInvalidateDelayed(FRAME_MS)
+        // Smooth while the liquid flows, gentler when it only sways, to save battery on a long shift.
+        if (moving && isShown) postInvalidateDelayed(if (energy > 0.05f) FLOW_FRAME_MS else CALM_FRAME_MS)
+    }
+
+    /** The shadow is a blur, so the text is only painted again when it changes. */
+    private fun drawWords(text: String) {
+        if (text == wordsShown) return
+        val picture = words ?: return
+        wordsShown = text
+        picture.eraseColor(Color.TRANSPARENT)
+        val y = tube.centerY() - (label.ascent() + label.descent()) / 2
+        wordsCanvas.drawText(text, tube.centerX(), y, shadow)
+        wordsCanvas.drawText(text, tube.centerX(), y, rim)
+        wordsCanvas.drawText(text, tube.centerX(), y, label)
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
@@ -174,7 +200,7 @@ class LiquidBarView @JvmOverloads constructor(context: Context, attrs: Attribute
 
     /** Liquid from the left end to [front], with ripples along the top and a swaying curved front. */
     private fun drawLiquid(canvas: Canvas, front: Float, phase: Float, amplitudeDp: Float, headroom: Float, color: Int?) {
-        val step = 3 * density
+        val step = 4 * density
         val amplitude = amplitudeDp * density
         val h = tube.height()
         fun top(x: Float) = tube.top + h * headroom + amplitude * 0.55f * sin((x - tube.left) / h * 1.5f - phase)
@@ -224,7 +250,8 @@ class LiquidBarView @JvmOverloads constructor(context: Context, attrs: Attribute
 
     private companion object {
         const val FILL_MS = 1_800f
-        const val FRAME_MS = 33L
+        const val FLOW_FRAME_MS = 33L
+        const val CALM_FRAME_MS = 66L
         val INSIDE = Color.argb(0xB3, 0x0D, 0x0E, 0x2C)
         val BACK = Color.argb(0x80, 0x22, 0xD3, 0xEE)
         val MIDDLE = Color.argb(0x99, 0x2D, 0xD4, 0xBF)
