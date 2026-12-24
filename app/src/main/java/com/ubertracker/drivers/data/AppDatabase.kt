@@ -11,7 +11,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         OfferEntity::class, ZoneEntity::class, HourBucketEntity::class, ShiftEntity::class, TrackPointEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -34,12 +34,21 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Version 1.0.6: rides that are tracked from accept to drop-off. */
+        private val ADD_TRACKING = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `offers` ADD COLUMN `inProgress` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `offers` ADD COLUMN `pickedUpAtMs` INTEGER")
+                db.execSQL("ALTER TABLE `offers` ADD COLUMN `completedAtMs` INTEGER")
+            }
+        }
+
         @Volatile private var instance: AppDatabase? = null
 
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, AppDatabase::class.java, "ubertracker.db",
-            ).addMigrations(ADD_SHIFTS).build().also { instance = it }
+            ).addMigrations(ADD_SHIFTS, ADD_TRACKING).build().also { instance = it }
         }
     }
 }

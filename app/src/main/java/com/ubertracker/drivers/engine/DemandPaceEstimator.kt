@@ -8,8 +8,6 @@ import kotlin.math.roundToInt
 
 data class DemandSnapshot(
     val level: DemandLevel,
-    /** Multiplies the driver's own floors: pickier when busy, looser when slow. */
-    val floorMultiplier: Double,
     val earnedToday: Double,
     val goal: Double,
     val remaining: Double,
@@ -40,11 +38,6 @@ class DemandPaceEstimator(private val zoneId: ZoneId = ZoneId.systemDefault()) {
         else min(100, (earnedToday / config.dailyGoal * 100).toInt())
         return DemandSnapshot(
             level = level,
-            floorMultiplier = when (level) {
-                DemandLevel.BUSY -> 1.10
-                DemandLevel.SLOW -> 0.90
-                else -> 1.0
-            },
             earnedToday = earnedToday,
             goal = config.dailyGoal,
             remaining = remaining,
@@ -149,9 +142,22 @@ object HudText {
         return rates.joinToString(" · ") + (e.match?.let { " ($it% Match)" } ?: "")
     }
 
+    /** "$14.75 · 10.6 mi", the whole distance including the drive to the pickup. */
+    fun fareAndMiles(o: ParsedOffer): String =
+        "${o.fare?.let(::money) ?: "Fare ?"} · ${o.totalMiles?.let(::miles) ?: o.tripMiles?.let { "${miles(it)} trip" } ?: "? mi"}"
+
+    fun milesSplit(o: ParsedOffer): String? {
+        val pickup = o.pickupMiles ?: return null
+        val trip = o.tripMiles ?: return null
+        val minutes = o.totalMinutes?.let { " · ${it.roundToInt()} min" } ?: ""
+        return "${miles(pickup)} to pickup + ${miles(trip)} trip$minutes"
+    }
+
+    fun miles(v: Double) = String.format(java.util.Locale.US, "%.1f mi", v)
+
     fun detail(e: OfferEvaluation): String =
         listOfNotNull(e.netProfit?.let { "Keep ${money(it)}" }, e.reason).joinToString(" · ")
 
-    private fun money(v: Double) =
+    fun money(v: Double) =
         String.format(java.util.Locale.US, if (v < 0) "-$%.2f" else "$%.2f", kotlin.math.abs(v))
 }

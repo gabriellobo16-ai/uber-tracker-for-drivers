@@ -30,7 +30,6 @@ import com.ubertracker.drivers.R
 import com.ubertracker.drivers.data.SessionManager
 import com.ubertracker.drivers.data.TelemetryRepository
 import com.ubertracker.drivers.engine.CheatCodeEngine
-import com.ubertracker.drivers.engine.DemandLevelInput
 import com.ubertracker.drivers.engine.DemandPaceEstimator
 import com.ubertracker.drivers.engine.DestinationAnchor
 import com.ubertracker.drivers.engine.DriverConfig
@@ -185,7 +184,7 @@ class MainActivity : ComponentActivity() {
         if (!session.disclosureAccepted) {
             dialog(
                 "What the app reads while you're online",
-                "• Your screen, only while your driver app is showing, to find the fare, miles, and minutes on offers. Pictures are thrown away right after reading.\n" +
+                "• Your screen, only while your driver app is showing, to find the fare, miles, and minutes on offers, and to see when a ride is accepted, started, and completed. Pictures are thrown away right after reading.\n" +
                     "• Which app is in front, so reading pauses when your driver app isn't.\n" +
                     "• Your location, to learn which areas pay you best and to draw your route in Ride History. This continues while the app is in the background.\n\n" +
                     "All of it stays on this device and stops when you tap I'm Offline. If you don't allow usage access, reading continues over any app.",
@@ -324,7 +323,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         val e = CheatCodeEngine(ZoneAndDestinationEngine(emptyList(), emptyList()), session.config)
-            .evaluate(offer, DemandLevelInput.UNKNOWN, null, null)
+            .evaluate(offer, null, null)
         out.text = "${if (e.verdict == Verdict.ACCEPT) "YES" else "NO"} · ${HudText.numbers(e)}\n${HudText.detail(e)}"
         out.setTextColor(getColor(if (e.verdict == Verdict.ACCEPT) R.color.neon_green else R.color.text_primary))
     }

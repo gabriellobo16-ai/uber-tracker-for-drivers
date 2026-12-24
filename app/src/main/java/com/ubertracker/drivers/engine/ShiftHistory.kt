@@ -22,6 +22,10 @@ data class RideRecord(
     val manual: Boolean = false,
     /** Where the driver was when the offer came in. */
     val seenAt: GeoPoint? = null,
+    val inProgress: Boolean = false,
+    /** Known exactly when the ride was tracked automatically. */
+    val pickedUpMs: Long? = null,
+    val completedMs: Long? = null,
 )
 
 /** [id] is null for days recorded before shifts were saved. Those have rides but no route. */
@@ -82,8 +86,10 @@ object ShiftRouteBuilder {
         for (ride in rides.filter { it.accepted && !it.manual }.sortedBy { it.timeMs }) {
             val start = points.indexOfFirst { it.timeMs >= ride.timeMs }.takeIf { it >= 0 } ?: continue
             val accepted = maxOf(start, free)
-            val pickup = findStop(points, along, accepted, points[accepted].timeMs, ride.pickupMinutes, ride.pickupMiles) ?: continue
-            val dropoff = findStop(points, along, pickup, leaves(points, pickup), ride.tripMinutes, ride.tripMiles)
+            val pickup = ride.pickedUpMs?.let { positionAt(points, it, accepted) }
+                ?: findStop(points, along, accepted, points[accepted].timeMs, ride.pickupMinutes, ride.pickupMiles) ?: continue
+            val dropoff = ride.completedMs?.let { positionAt(points, it, pickup) }
+                ?: findStop(points, along, pickup, leaves(points, pickup), ride.tripMinutes, ride.tripMiles)
                 ?: points.lastIndex // still driving, or went offline on the way
             if (dropoff <= pickup) continue
             stops[ride.id] = RideStops(accepted, pickup, dropoff)
@@ -120,6 +126,9 @@ object ShiftRouteBuilder {
 
     /** The recorder only saves movement, so a stop shows up as a long pause before the next position. */
     private fun leaves(points: List<TrackPoint>, i: Int) = if (waits(points, i)) points[i + 1].timeMs else points[i].timeMs
+
+    private fun positionAt(points: List<TrackPoint>, timeMs: Long, from: Int): Int =
+        points.indexOfLast { it.timeMs <= timeMs }.coerceAtLeast(from)
 
     /** Null when the shift ended before the stop could have happened. */
     private fun findStop(

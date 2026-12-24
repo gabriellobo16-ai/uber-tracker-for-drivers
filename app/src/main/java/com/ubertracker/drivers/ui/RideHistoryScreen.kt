@@ -171,7 +171,7 @@ class RideHistoryScreen(
         text(R.id.history_empty).text = when {
             shift == null -> "Every offer the app reads while you're online is listed here."
             all.isEmpty() -> "No offers in this shift yet."
-            filter == Filter.ACCEPTED -> "No accepted rides. Tap Log on the HUD when you take one."
+            filter == Filter.ACCEPTED -> "No accepted rides. Rides you take are tracked automatically."
             else -> "No declined rides."
         }
         rows.notifyDataSetChanged()
@@ -195,9 +195,11 @@ class RideHistoryScreen(
             val v = reuse ?: LayoutInflater.from(parent.context).inflate(R.layout.item_ride, parent, false)
             val ride = rides[position]
             fun line(id: Int): TextView = v.findViewById(id)
-            val color = v.context.getColor(if (ride.accepted) R.color.neon_green else R.color.neon_red)
+            val color = v.context.getColor(
+                if (ride.inProgress) R.color.art_cyan else if (ride.accepted) R.color.neon_green else R.color.neon_red,
+            )
             line(R.id.ride_status).run {
-                text = if (ride.accepted) "ACCEPTED" else "DECLINED"
+                text = if (ride.inProgress) "IN PROGRESS" else if (ride.accepted) "ACCEPTED" else "DECLINED"
                 setTextColor(color)
                 backgroundTintList = ColorStateList.valueOf(color and 0x00FFFFFF or (0x2E shl 24))
             }

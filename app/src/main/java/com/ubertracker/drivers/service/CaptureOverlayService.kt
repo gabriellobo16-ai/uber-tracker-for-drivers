@@ -29,10 +29,9 @@ import com.ubertracker.drivers.data.Telemetry
 import com.ubertracker.drivers.data.TelemetryRepository
 import com.ubertracker.drivers.engine.AreaNames
 import com.ubertracker.drivers.engine.CheatCodeEngine
-import com.ubertracker.drivers.engine.DemandLevelInput
 import com.ubertracker.drivers.engine.DemandPaceEstimator
-import com.ubertracker.drivers.engine.DemandSnapshot
 import com.ubertracker.drivers.engine.GeoPoint
+import com.ubertracker.drivers.engine.HudText
 import com.ubertracker.drivers.engine.OfferEvaluation
 import com.ubertracker.drivers.engine.OfferParser
 import com.ubertracker.drivers.engine.OfferStabilizer
@@ -40,6 +39,8 @@ import com.ubertracker.drivers.engine.ParsedOffer
 import com.ubertracker.drivers.engine.ShiftClock
 import com.ubertracker.drivers.engine.TrackFilter
 import com.ubertracker.drivers.engine.TrackPoint
+import com.ubertracker.drivers.engine.TripPhase
+import com.ubertracker.drivers.engine.TripTracker
 import com.ubertracker.drivers.engine.ZoneAndDestinationEngine
 import com.ubertracker.drivers.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
@@ -78,7 +79,6 @@ class CaptureOverlayService : Service(), HudActions {
     private var telemetry = Telemetry()
     private var zones = ZoneAndDestinationEngine(emptyList(), emptyList())
     private var engine: CheatCodeEngine? = null
-    private var snapshot: DemandSnapshot? = null
 
     private var shiftId: Long? = null
     private var lastPoint: TrackPoint? = null
@@ -97,6 +97,10 @@ class CaptureOverlayService : Service(), HudActions {
     }
 
     private var live: LiveOffer? = null
+
+    private val tracker = TripTracker<LiveOffer>()
+    private var rideStartMs = 0L
+    private var rideMiles = 0.0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -150,6 +154,13 @@ class CaptureOverlayService : Service(), HudActions {
             shiftId = write { repository.startShift(now) }
             waitingPoints.forEach(::savePoint)
             waitingPoints.clear()
+            write { repository.resumeRide(now) }?.let(::resume)
+        }
+        scope.launch {
+            while (true) {
+                delay(RIDE_CHECK_MS)
+                tracker.tick(uberInFront, System.currentTimeMillis())?.let(::onRideEvent)
+            }
         }
         scope.launch {
             refresh()
@@ -184,6 +195,7 @@ class CaptureOverlayService : Service(), HudActions {
     private fun recordRoute(fix: Location) {
         val point = TrackPoint(System.currentTimeMillis(), GeoPoint(fix.latitude, fix.longitude), newStretch = lastPoint == null)
         if (!TrackFilter.keep(lastPoint, point, fix.accuracy)) return
+        lastPoint?.let { if (tracker.phase != TripPhase.NONE) rideMiles += ZoneAndDestinationEngine.milesBetween(it.at, point.at) }
         lastPoint = point
         if (shiftId == null) waitingPoints += point else savePoint(point)
     }
@@ -196,6 +208,7 @@ class CaptureOverlayService : Service(), HudActions {
     private fun goOffline() {
         // Outside this service's scope, which is about to be cancelled.
         shiftId?.let { id -> CoroutineScope(Dispatchers.IO).launch { repository.extendShift(id, System.currentTimeMillis()) } }
+        if (tracker.phase != TripPhase.NONE) toast("Your ride is still open. Go back online to finish it.")
         scope.cancel() // stops the foreground-app watcher first
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
         if (::location.isInitialized) location.stop()
@@ -268,6 +281,8 @@ class CaptureOverlayService : Service(), HudActions {
                 crop = session::crop,
                 overlayRect = { hud?.bounds },
                 wantsAnotherRead = { stabilizer.wantsAnotherRead },
+                wholeScreen = { tracker.watching },
+                gapMs = { if (tracker.phase == TripPhase.NONE) 0L else RIDE_READ_GAP_MS },
                 onText = ::onScreenText,
                 onBlocked = { blocked ->
                     capture = if (blocked) CaptureState.BLOCKED else CaptureState.READY
@@ -323,22 +338,90 @@ class CaptureOverlayService : Service(), HudActions {
 
     // ---- Offers ----
 
-    private fun onScreenText(text: String) {
+    private fun onScreenText(card: String, screen: String) {
         if (!isRunning || mainScreenOpen.value) return
-        val offer = OfferParser.parse(text)
+        val offer = OfferParser.parse(card)
         val now = System.currentTimeMillis()
         when (stabilizer.feed(offer, now)) {
             OfferStabilizer.Event.NEW -> onNewOffer(offer, now)
             OfferStabilizer.Event.UPDATE -> onBetterReading(offer)
             OfferStabilizer.Event.NONE -> Unit
         }
+        // One screen can end a ride and show the next one, so ask until nothing is left.
+        for (i in 0 until 3) onRideEvent(tracker.read(screen, offer.isOfferLike, uberInFront, now) ?: break)
+    }
+
+    // ---- Automatic ride tracking ----
+
+    private val uberInFront: Boolean get() = uberStatus.value == UberStatus.UBER_ONLINE
+
+    private fun onRideEvent(event: TripTracker.Event<LiveOffer>) {
+        val now = System.currentTimeMillis()
+        val ride = event.ride
+        when (event) {
+            is TripTracker.Accepted -> {
+                rideStartMs = now
+                rideMiles = 0.0
+                // The next wait starts after the ride. Completing it corrects this estimate.
+                waitStartMs = now + ((ride.offer.totalMinutes ?: 0.0) * 60_000).toLong()
+                idleSinceMs = waitStartMs
+                live = null
+                hud?.hideOffer()
+                toast("Tracking this ride: ${HudText.fareAndMiles(ride.offer)}")
+                save(ride) { repository.beginRide(it, now) }
+            }
+            is TripTracker.PickedUp -> save(ride) { repository.pickUp(it, now) }
+            is TripTracker.Completed -> {
+                backToWaiting(now, ride.dropoffZone)
+                toast(ride.offer.fare?.let { "Added ${HudText.money(it)}" } ?: "The fare wasn't read. Add it with Manual.")
+                // Without a fare there is nothing to add, so it does not count as a trip.
+                save(ride) { if (ride.offer.fare != null) repository.finishRide(it, now) else repository.dropRide(it) }
+            }
+            is TripTracker.Canceled -> {
+                backToWaiting(now, zones.zoneAt(location.last)?.key)
+                toast("Ride canceled. Nothing was added.")
+                save(ride) { repository.dropRide(it) }
+            }
+        }
+    }
+
+    private fun backToWaiting(now: Long, zone: String?) {
+        waitStartMs = now
+        idleSinceMs = now
+        waitZone = zone
+    }
+
+    private fun save(ride: LiveOffer, change: suspend (rowId: Long) -> Unit) {
+        scope.launch {
+            // The offer's own insert was queued first, so its row exists by the time this runs.
+            write { ride.rowId?.let { change(it) } }
+            refresh()
+        }
+    }
+
+    private fun resume(row: OfferEntity) {
+        val offer = ParsedOffer(
+            row.fare, row.pickupMiles, row.pickupMinutes, row.tripMiles, row.tripMinutes, row.pickupArea, row.dropoffArea, true,
+        )
+        val evaluation = evaluate(offer) ?: return
+        val ride = LiveOffer(offer, evaluation, row.dropoffZone, row.timestampMs).also { it.rowId = row.id }
+        rideStartMs = row.acceptedAtMs ?: row.timestampMs
+        val pickedUp = row.pickedUpAtMs
+        tracker.resume(ride, offer, if (pickedUp != null) TripPhase.ON_TRIP else TripPhase.TO_PICKUP, pickedUp ?: rideStartMs)
+        render()
+    }
+
+    private fun rideLines(now: Long): Pair<String, String>? {
+        val ride = tracker.ride ?: return null
+        val step = if (tracker.phase == TripPhase.TO_PICKUP) "TO PICKUP" else "WITH RIDER"
+        return "● $step · ${HudText.fareAndMiles(ride.offer)}" to
+            "Tracking: ${(now - rideStartMs) / 60_000} min · ${HudText.miles(rideMiles)} driven"
     }
 
     private fun evaluate(offer: ParsedOffer): OfferEvaluation? {
         val hours = clock.hoursLeft(System.currentTimeMillis(), session.finishMinute)
-        val demand = snapshot?.let { DemandLevelInput(it.level, it.floorMultiplier) } ?: DemandLevelInput.UNKNOWN
         return engine?.evaluate(
-            offer, demand, location.last, session.anchor, session.deadhead, ZoneAndDestinationEngine.isCloserMode(hours),
+            offer, location.last, session.anchor, session.deadhead, ZoneAndDestinationEngine.isCloserMode(hours),
         )
     }
 
@@ -360,7 +443,8 @@ class CaptureOverlayService : Service(), HudActions {
             pickupArea = offer.pickupArea, dropoffArea = offer.dropoffArea, lat = here?.lat, lon = here?.lon,
         )
         live = entry
-        hud?.showOffer(evaluation, session.deadhead)
+        tracker.offerSeen(entry, offer, now)
+        hud?.showOffer(offer, evaluation, session.deadhead)
         hud?.vibrate(evaluation.haptic)
         if (now >= waitStartMs) {
             waitStartMs = now
@@ -384,7 +468,8 @@ class CaptureOverlayService : Service(), HudActions {
         entry.offer = offer
         entry.evaluation = evaluation
         entry.dropoffZone = dropoffKey(offer)
-        hud?.showOffer(evaluation, session.deadhead)
+        tracker.offerSeen(entry, offer, System.currentTimeMillis())
+        hud?.showOffer(offer, evaluation, session.deadhead)
         if (verdictChanged) hud?.vibrate(evaluation.haptic)
         scope.launch {
             write { entry.rowId?.let { repository.replaceReading(it, offer, entry.dropoffZone, evaluation.verdict) } }
@@ -403,15 +488,20 @@ class CaptureOverlayService : Service(), HudActions {
         val entry = live ?: return
         val evaluation = evaluate(entry.offer) ?: return
         entry.evaluation = evaluation
-        hud?.showOffer(evaluation, session.deadhead)
+        hud?.showOffer(entry.offer, evaluation, session.deadhead)
         scope.launch {
             write { entry.rowId?.let { repository.updateVerdict(it, evaluation.verdict) } }
             refresh()
         }
     }
 
+    /** "Done" while a ride is tracked, in case its last screen was missed. Otherwise logs the last offer at once. */
     override fun onLog() {
         val now = System.currentTimeMillis()
+        tracker.ride?.let {
+            tracker.stop(System.currentTimeMillis())
+            return onRideEvent(TripTracker.Completed(it))
+        }
         val entry = live?.takeIf { now - it.seenAtMs < LOGGABLE_MS && it.offer.fare != null }
         if (entry == null) {
             toast("No recent offer to log. Enter it by hand.")
@@ -432,6 +522,12 @@ class CaptureOverlayService : Service(), HudActions {
     }
 
     override fun onUndo() {
+        tracker.ride?.let {
+            tracker.stop(System.currentTimeMillis())
+            backToWaiting(System.currentTimeMillis(), zones.zoneAt(location.last)?.key)
+            toast("Stopped tracking. Nothing was added.")
+            return save(it) { id -> repository.dropRide(id) }
+        }
         scope.launch {
             val now = System.currentTimeMillis()
             val undone = write { repository.undoLast(now) }
@@ -493,7 +589,6 @@ class CaptureOverlayService : Service(), HudActions {
             earnedToday = telemetry.earnedToday, onlineMinutesToday = telemetry.onlineMinutesToday,
             onlineMinutesInWindow = min(45L, (now - onlineSinceMs) / 60_000).toInt(), hoursLeft = hours,
         )
-        snapshot = s
         val anchor = session.anchor
         val finish = session.finishMinute?.let(ShiftClock::formatTime)
         val coach = engine?.coach((now - idleSinceMs) / 60_000.0, location.last)?.text.orEmpty()
@@ -507,6 +602,7 @@ class CaptureOverlayService : Service(), HudActions {
             coach = if (pro && ZoneAndDestinationEngine.isCloserMode(hours)) listOf("CLOSER MODE", coach).filter { it.isNotEmpty() }.joinToString(" · ")
             else coach,
             dodged = telemetry.dodgedToday,
+            ride = rideLines(now),
         )
         liveHud.value = state
         hud?.render(state)
@@ -561,6 +657,8 @@ class CaptureOverlayService : Service(), HudActions {
         private const val CHANNEL = "online"
         private const val NOTIFICATION_ID = 7
         private const val TICK_MS = 10_000L
+        private const val RIDE_CHECK_MS = 3_000L
+        private const val RIDE_READ_GAP_MS = 1_500L
         private const val TICKS_PER_MINUTE = 6
         private const val LOGGABLE_MS = 10 * 60_000L
         private const val MAX_WAIT_MINUTES = 120.0

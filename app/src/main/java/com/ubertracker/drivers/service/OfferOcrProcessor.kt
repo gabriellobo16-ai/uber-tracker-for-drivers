@@ -16,6 +16,7 @@ import android.media.projection.MediaProjection
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.Display
 import com.google.mlkit.vision.common.InputImage
@@ -39,8 +40,12 @@ class OfferOcrProcessor(
     /** Where our own overlay is, so its dollar amounts are never read as an offer. */
     private val overlayRect: () -> Rect?,
     private val wantsAnotherRead: () -> Boolean,
+    /** True while a ride is being followed, which needs the whole screen and not only the offer area. */
+    private val wholeScreen: () -> Boolean,
+    /** Shortest time between reads. Longer during a ride, to save battery. */
+    private val gapMs: () -> Long,
     /** Both callbacks run on the main thread. */
-    private val onText: (String) -> Unit,
+    private val onText: (card: String, screen: String) -> Unit,
     private val onBlocked: (Boolean) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -56,7 +61,8 @@ class OfferOcrProcessor(
     private var latest: Image? = null
     private var frame: Bitmap? = null
     private var blankFrames = 0
-    @Volatile private var lastText = ""
+    @Volatile private var lastText = "" to ""
+    private var lastReadMs = 0L
 
     @Volatile private var busy = false
     @Volatile private var released = false
@@ -141,7 +147,7 @@ class OfferOcrProcessor(
     private val tick = object : Runnable {
         override fun run() {
             if (released) return
-            if (!paused && !busy) runCatching { readLatest() }
+            if (!paused && !busy && SystemClock.elapsedRealtime() - lastReadMs >= gapMs()) runCatching { readLatest() }
             handler?.postDelayed(this, TICK_MS)
         }
     }
@@ -152,8 +158,10 @@ class OfferOcrProcessor(
             repeatLastText()
             return
         }
+        val whole = wholeScreen()
+        val card = cropRect(crop(image.width > image.height), image.width, image.height)
         val cropped = try {
-            cropFrame(image)
+            cropFrame(image, if (whole) Rect(0, 0, image.width, image.height) else card)
         } finally {
             dropLatest()
         }
@@ -172,11 +180,13 @@ class OfferOcrProcessor(
             return
         }
         busy = true
+        lastReadMs = SystemClock.elapsedRealtime()
         recognizer.process(InputImage.fromBitmap(cropped, 0))
             .addOnSuccessListener { text ->
-                lastText = inReadingOrder(text)
+                val screen = inReadingOrder(text)
+                lastText = (if (whole) inReadingOrder(text, card) else screen) to screen
                 if (paused) handler?.post { deduper.reset() } // unread, so look at this screen again later
-                else if (!released) onText(lastText)
+                else if (!released) onText(lastText.first, lastText.second)
             }
             .addOnCompleteListener {
                 cropped.recycle()
@@ -186,10 +196,10 @@ class OfferOcrProcessor(
 
     /** An unchanged screen reads the same, so confirm the earlier reading without running OCR again. */
     private fun repeatLastText() {
-        if (lastText.isNotEmpty() && wantsAnotherRead()) main.post { if (!released) onText(lastText) }
+        if (lastText.second.isNotEmpty() && wantsAnotherRead()) main.post { if (!released) onText(lastText.first, lastText.second) }
     }
 
-    private fun cropFrame(image: Image): Bitmap {
+    private fun cropFrame(image: Image, area: Rect): Bitmap {
         val plane = image.planes[0]
         val paddedWidth = plane.rowStride / plane.pixelStride
         var full = frame
@@ -200,7 +210,6 @@ class OfferOcrProcessor(
         }
         full!!.copyPixelsFromBuffer(plane.buffer)
 
-        val area = cropRect(crop(image.width > image.height), image.width, image.height)
         val out = Bitmap.createBitmap(area.width(), area.height(), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawBitmap(full, area, Rect(0, 0, area.width(), area.height()), null)
@@ -260,9 +269,10 @@ class OfferOcrProcessor(
             return Rect(left, top, right, bottom)
         }
 
-        fun inReadingOrder(text: Text): String = LineAssembler.assemble(
+        /** Text in reading order, limited to lines whose middle is inside [area] when one is given. */
+        fun inReadingOrder(text: Text, area: Rect? = null): String = LineAssembler.assemble(
             text.textBlocks.flatMap { it.lines }.mapNotNull { line ->
-                line.boundingBox?.let { TextLine(line.text, it.left, it.top, it.bottom) }
+                line.boundingBox?.takeIf { area == null || area.contains(it.centerX(), it.centerY()) }?.let { TextLine(line.text, it.left, it.top, it.bottom) }
             },
         )
     }

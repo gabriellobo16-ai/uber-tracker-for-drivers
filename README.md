@@ -55,7 +55,10 @@ Uber has said that third-party tools that bypass its system break its terms. Rea
 - Zones are learned in the background and have no screen of their own. `ZonePackCodec` is kept but nothing in the app calls it.
 - **Ride History** draws each shift from positions recorded while online. Pickups and drop-offs are estimated from where
   the car stopped, using the time and distance on the card. There are no street names, because map tiles need the internet.
-- After **Log**, the trip is assumed to take as long as the card said. The next wait is counted from then.
+- **Red or green** depends only on net $/hr against the driver's hourly goal. Low $/mi, slow drop-offs and direction are notes.
+- **Rides are tracked automatically.** `TripTracker` recognizes the driver app's own wording ("Waiting for rider", "Start UberX",
+  "Dropping off", "Complete UberX"). The fare is added when the ride is completed. If Uber changes its wording, update the
+  patterns in `RideScreen`. **Done** on the HUD finishes a ride by hand.
 
 ## Choices that differ from the original spec
 

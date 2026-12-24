@@ -1,5 +1,6 @@
 package com.ubertracker.drivers.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -30,6 +31,11 @@ data class OfferEntity(
     /** Where the driver was when the offer came in. */
     val lat: Double? = null,
     val lon: Double? = null,
+    /** Accepted but not finished. Its fare is not counted yet. */
+    @ColumnInfo(defaultValue = "0") val inProgress: Boolean = false,
+    /** Set by automatic tracking only, so they are real times and not estimates. */
+    val pickedUpAtMs: Long? = null,
+    val completedAtMs: Long? = null,
 )
 
 @Entity(tableName = "shifts")
