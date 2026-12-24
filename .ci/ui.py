@@ -49,7 +49,12 @@ for k in ("animator_duration_scale","window_animation_scale","transition_animati
 n=[0]
 def burst(secs, keep):
     raw=[]; t0=time.time()
-    while time.time()-t0<secs: raw.append(sh("exec-out screencap -p",True))
+    while time.time()-t0<secs:
+        b=sh("exec-out screencap -p",True)
+        if b[:4]==b"\x89PNG": raw.append(b)
+        else: print("BAD CAPTURE",len(b),sh("get-state")); time.sleep(1)
+        time.sleep(0.35)
+    if not raw: return
     step=max(1,len(raw)//keep)
     for b in raw[::step][:keep]:
         im=Image.open(io.BytesIO(b)).convert("RGB").crop((0,140,1080,1300)); im.thumbnail((900,900)); f=io.BytesIO(); im.save(f,"JPEG",quality=85); e=base64.b64encode(f.getvalue()).decode()
@@ -58,7 +63,9 @@ def ride(fare):
     fake(f"UberX|${fare}|5 min (1.2 mi) away|Main St, Midtown|23 mins (9.4 mi) trip|Airport Blvd, Northside|Accept",14)
     fake("Main St|0.3 mi|Picking up Josefina|4 min - 1.1 mi",14); fake("Airport Blvd|Dropping off Josefina|14 min - 7.7 mi",14); fake("Arrived at dropoff|Josefina|Complete UberX",14)
     fake("Trip completed|Rate your rider",0); burst(17,14); fake("Finding trips",12)
-fake("Finding trips",9); burst(3,2)
+fake("Finding trips",9)
+for i in range(6): print("health",i,sh("get-state"),sh(f"shell pidof {P}")); time.sleep(3)
+burst(4,2)
 ride("115.00"); shot("01_mid"); ride("90.00"); shot("02_goal"); burst(6,3)
 sh("shell wm size 840x2260"); sh("shell wm density 480"); time.sleep(6); shot("03_cover")
 print("cpu",sh(f"shell top -b -n 2 -d 3 | grep -E 'ubertracker' | tail -2")); print("gfx",sh(f"shell dumpsys gfxinfo {P} | grep -E 'Total frames|50th|90th' | head -3"))
