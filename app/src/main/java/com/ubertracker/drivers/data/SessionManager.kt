@@ -41,6 +41,11 @@ class SessionManager private constructor(private val prefs: SharedPreferences) {
         get() = prefs.getInt(K_FINISH, -1).takeIf { it in 0..1439 }
         set(v) = prefs.edit().putInt(K_FINISH, v ?: -1).apply()
 
+    /** When the driver last set the goal count back to $0, or 0. Older rides stay saved but stop counting toward the goal. */
+    var goalResetMs: Long
+        get() = prefs.getLong("goal_reset", 0L)
+        set(v) = prefs.edit().putLong("goal_reset", v).apply()
+
     var anchor: DestinationAnchor?
         get() {
             val label = prefs.getString(K_HOME, null) ?: return null

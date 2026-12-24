@@ -267,17 +267,20 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val now = System.currentTimeMillis()
             val config = session.config
-            val t = withContext(Dispatchers.IO) { repository.load(now) }
+            val t = withContext(Dispatchers.IO) { repository.load(now, session.goalResetMs) }
             val live = CaptureOverlayService.hudState.value
-            val demand = live?.demand ?: DemandPaceEstimator().estimate(
+            val demand = live?.demand?.takeIf { it.earnedToday == t.earnedToday } ?: DemandPaceEstimator().estimate(
                 nowMs = now, samples = t.samples, buckets = t.buckets, config = config, earnedToday = t.earnedToday,
                 onlineMinutesToday = t.onlineMinutesToday, onlineMinutesInWindow = 0,
-                hoursLeft = ShiftClock().hoursLeft(now, session.finishMinute),
+                hoursLeft = ShiftClock().hoursLeft(now, session.finishMinute), earnedAllDay = t.earnedAllDay,
             )
             label(R.id.goal_amount).text = String.format(Locale.US, "$%.0f / $%.0f", t.earnedToday, config.dailyGoal)
             findViewById<LiquidTankView>(R.id.goal_tank).setPercent((t.earnedToday / config.dailyGoal * 100).toFloat())
             label(R.id.progress_text).text =
                 "${if (t.tripsToday == 1) "1 trip" else "${t.tripsToday} trips"} logged · ${t.dodgedToday} bad ${if (t.dodgedToday == 1) "offer" else "offers"} dodged"
+            val undo = t.goalWasReset && t.earnedToday <= 0
+            label(R.id.btn_reset_goal).text = if (undo) "Undo reset" else "Reset goal"
+            click(R.id.btn_reset_goal) { if (undo) setGoalReset(0L) else askResetGoal(t.earnedToday) }
             label(R.id.pace_text).text = HudText.pace(demand)
             label(R.id.forecast_text).text = HudText.forecast(demand)
 
@@ -290,6 +293,22 @@ class MainActivity : ComponentActivity() {
                 if (live == null) "Go online to get advice on where to wait." else "Advice starts after 5 minutes without a trip."
             showTraps(t.zones, ZoneAndDestinationEngine(t.zones, t.samples), config)
         }
+    }
+
+    private fun askResetGoal(earned: Double) {
+        if (earned <= 0) return toast("Your goal is already at $0.")
+        AlertDialog.Builder(this)
+            .setTitle("Reset your goal to $0?")
+            .setMessage("Counting starts again from $0. Your rides stay in Ride History, and your daily goal amount doesn't change.")
+            .setPositiveButton("Reset") { _, _ -> setGoalReset(System.currentTimeMillis()) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun setGoalReset(atMs: Long) {
+        session.goalResetMs = atMs
+        toast(if (atMs == 0L) "Today's rides count again." else "Goal is back to $0. Your rides are still saved.")
+        showProgress()
     }
 
     private fun showTraps(zones: List<Zone>, stats: ZoneAndDestinationEngine, config: DriverConfig) {

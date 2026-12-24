@@ -60,6 +60,15 @@ class DataTest {
         assertNull(c.hoursLeft(ms(23, 23), null))
     }
 
+    @Test fun goalResetLastsUntilTheNextDay() {
+        val c = ShiftClock(utc)
+        assertEquals(ms(23, 4), c.goalStartMs(ms(23, 22), 0L)) // never reset
+        assertEquals(ms(23, 15), c.goalStartMs(ms(23, 22), ms(23, 15)))
+        assertEquals(ms(23, 15), c.goalStartMs(ms(24, 2), ms(23, 15))) // same driving day
+        assertEquals(ms(24, 4), c.goalStartMs(ms(24, 9), ms(23, 15))) // a new day starts fresh anyway
+        assertEquals(ms(23, 4), c.goalStartMs(ms(23, 10), ms(23, 15))) // clock moved back: ignore it
+    }
+
     @Test fun parsesFinishTimes() {
         assertEquals(1350, ShiftClock.parseTime("22:30"))
         assertEquals(1350, ShiftClock.parseTime("2230"))

@@ -61,6 +61,7 @@ interface HudActions {
     fun onTip(amount: Double)
     fun onManual()
     fun onRearm()
+    fun onResetGoal()
     fun onMoved(screen: String, x: Int, y: Int)
 }
 
@@ -249,6 +250,12 @@ class OverlayHudBinder(
         showDetails()
     }
 
+    private val forgetReset = Runnable {
+        view(R.id.hud_reset).isSelected = false
+        text(R.id.hud_reset).text = "Reset"
+        text(R.id.hud_reset).setTextColor(context.getColor(R.color.text_primary))
+    }
+
     private fun wire() {
         text(R.id.hud_app_status).setOnClickListener { actions.onUsageAccess() }
         text(R.id.hud_app_status).isClickable = false
@@ -256,6 +263,19 @@ class OverlayHudBinder(
         view(R.id.hud_anchor).setOnClickListener { actions.onEditDestination() }
         view(R.id.hud_pace).setOnClickListener { actions.onEditDestination() }
         view(R.id.chip_deadhead).setOnClickListener { actions.onDeadhead() }
+        // Two taps, so a stray touch while driving can't clear the count.
+        view(R.id.hud_reset).setOnClickListener {
+            handler.removeCallbacks(forgetReset)
+            if (it.isSelected) {
+                forgetReset.run()
+                actions.onResetGoal()
+            } else {
+                it.isSelected = true
+                text(R.id.hud_reset).text = "Sure?"
+                text(R.id.hud_reset).setTextColor(context.getColor(R.color.neon_gold))
+                handler.postDelayed(forgetReset, RESET_MS)
+            }
+        }
         view(R.id.action_log).setOnClickListener { actions.onLog() }
         view(R.id.action_undo).setOnClickListener { actions.onUndo() }
         view(R.id.action_manual).setOnClickListener { actions.onManual() }
@@ -373,6 +393,7 @@ class OverlayHudBinder(
 
     private companion object {
         const val COLLAPSE_MS = 18_000L
+        const val RESET_MS = 4_000L
         val DETAIL_ROWS = intArrayOf(
             R.id.hud_forecast, R.id.hud_best_zone, R.id.hud_anchor, R.id.hud_coach, R.id.hud_dodged,
         )

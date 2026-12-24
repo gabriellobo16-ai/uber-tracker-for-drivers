@@ -31,6 +31,8 @@ class DemandPaceEstimator(private val zoneId: ZoneId = ZoneId.systemDefault()) {
         onlineMinutesToday: Int,
         onlineMinutesInWindow: Int,
         hoursLeft: Double?,
+        /** Differs from [earnedToday] after a goal reset. Used for today's hourly pace. */
+        earnedAllDay: Double = earnedToday,
     ): DemandSnapshot {
         val level = classify(nowMs, samples, buckets, onlineMinutesInWindow)
         val remaining = max(0.0, config.dailyGoal - earnedToday)
@@ -44,7 +46,7 @@ class DemandPaceEstimator(private val zoneId: ZoneId = ZoneId.systemDefault()) {
             percent = percent,
             requiredHourly = hoursLeft?.takeIf { it > 0 }?.let { remaining / max(it, 0.25) },
             shiftOver = hoursLeft != null && hoursLeft <= 0,
-            forecast = forecast(nowMs, samples, buckets, earnedToday, onlineMinutesToday, hoursLeft),
+            forecast = forecast(nowMs, samples, buckets, earnedToday, earnedAllDay, onlineMinutesToday, hoursLeft),
         )
     }
 
@@ -84,7 +86,7 @@ class DemandPaceEstimator(private val zoneId: ZoneId = ZoneId.systemDefault()) {
 
     private fun forecast(
         nowMs: Long, samples: List<OfferSample>, buckets: List<HourBucket>,
-        earnedToday: Double, onlineMinutesToday: Int, hoursLeft: Double?,
+        earnedToday: Double, earnedAllDay: Double, onlineMinutesToday: Int, hoursLeft: Double?,
     ): ClosedFloatingPointRange<Double>? {
         if (hoursLeft == null) return null
         if (hoursLeft <= 0) return earnedToday..earnedToday
@@ -93,7 +95,7 @@ class DemandPaceEstimator(private val zoneId: ZoneId = ZoneId.systemDefault()) {
         val historyMinutes = buckets.filter { it.epochDay < today }.sumOf { it.onlineMinutes }
         val historyEarned = samples.filter { it.accepted && epochDay(it.timestampMs) < today }.sumOf { it.fare + it.tip }
         val history = if (historyMinutes >= MIN_ALL_MINUTES && historyEarned > 0) historyEarned * 60 / historyMinutes else null
-        val current = if (onlineMinutesToday >= 45 && earnedToday > 0) earnedToday * 60 / onlineMinutesToday else null
+        val current = if (onlineMinutesToday >= 45 && earnedAllDay > 0) earnedAllDay * 60 / onlineMinutesToday else null
 
         // Today's pace earns more weight as the shift goes on; it reaches 80% after four hours.
         val rate = when {
