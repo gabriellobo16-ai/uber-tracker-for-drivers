@@ -167,7 +167,7 @@ class LiquidTankView @JvmOverloads constructor(context: Context, attrs: Attribut
         if (body.shader != null && goldenShader == goal) return
         goldenShader = goal
         body.shader = LinearGradient(
-            0f, -4 * density, 0f, glass.height() * 0.7f, if (goal) GOAL_WATER else WATER, null, Shader.TileMode.CLAMP,
+            0f, -4 * density, 0f, glass.height() * (if (goal) 0.98f else 0.7f), if (goal) GOAL_WATER else WATER, null, Shader.TileMode.CLAMP,
         )
     }
 

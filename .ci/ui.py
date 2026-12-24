@@ -36,13 +36,14 @@ sh(main); time.sleep(6)
 sh("shell uiautomator dump /sdcard/u.xml"); a=tank()
 shot("00_main")
 if a:
-    raw=[]
+    for k in ("animator_duration_scale","window_animation_scale","transition_animation_scale"): sh(f"shell settings put global {k} 1")
+    time.sleep(3); raw=[]
     sh(f"shell input tap {(a[0]+a[2])//2} {(a[1]+a[3])//2}")
     t0=time.time()
-    while time.time()-t0<9: raw.append((time.time()-t0, sh("exec-out screencap -p",True)))
+    while time.time()-t0<14: raw.append((time.time()-t0, sh("exec-out screencap -p",True)))
     print("frames",[round(t,1) for t,_ in raw])
     box=(20,a[1]-60,1060,a[3]+60)
-    for n,(t,b) in enumerate(raw[:16]):
+    for n,(t,b) in enumerate(raw[:24]):
         im=Image.open(io.BytesIO(b)).convert("RGB").crop(box); im.thumbnail((620,620)); f=io.BytesIO(); im.save(f,"JPEG",quality=85); e=base64.b64encode(f.getvalue()).decode()
         out.write(f"@@SHOT f{n:02d}\n"); out.writelines(e[k:k+4000]+"\n" for k in range(0,len(e),4000)); out.write("@@END\n")
 sh("shell wm density 420"); sh("shell wm size 1812x2176"); time.sleep(6); shot("90_fold")
