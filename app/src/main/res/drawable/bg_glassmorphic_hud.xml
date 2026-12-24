@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Smoked glass: about 80% dark at the top, 70% at the bottom, with a fine light edge. -->
+<!-- Smoked navy-to-violet glass: about 80% dark at the top, 70% at the bottom. GlowEdge draws the rim. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <gradient android:angle="270" android:startColor="#CC12161E" android:endColor="#B312151A" />
+    <gradient android:angle="315" android:startColor="#CC0F1B38" android:endColor="#B31D1034" />
     <corners android:radius="16dp" />
-    <stroke android:width="1dp" android:color="#33FFFFFF" />
 </shape>

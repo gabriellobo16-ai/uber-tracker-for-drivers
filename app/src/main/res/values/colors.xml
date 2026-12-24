@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Taken from the app artwork. -->
 <resources>
-    <color name="ink">#0B0F14</color>
+    <color name="ink">#110F2E</color>
+    <color name="floating">#231F4D</color>
     <color name="text_primary">#FFFFFFFF</color>
-    <color name="text_secondary">#C3CDD8</color>
-    <color name="neon_green">#00E676</color>
-    <color name="neon_gold">#FFD700</color>
-    <color name="neon_red">#FF6B6B</color>
-    <color name="neon_blue">#6EC1FF</color>
+    <color name="text_secondary">#CBCDE8</color>
+    <color name="art_cyan">#40E5F1</color>
+    <color name="art_violet">#8A6CF0</color>
+    <color name="art_magenta">#E0508F</color>
+    <color name="art_amber">#F5BA51</color>
+    <color name="neon_green">#6BF0A0</color>
+    <color name="neon_gold">#FFD166</color>
+    <color name="neon_red">#FF7A8A</color>
+    <color name="neon_blue">#5FD8F5</color>
 </resources>

@@ -270,7 +270,7 @@ class MainActivity : ComponentActivity() {
             label(R.id.goal_amount).text = String.format(Locale.US, "$%.0f / $%.0f", t.earnedToday, config.dailyGoal)
             findViewById<ProgressBar>(R.id.goal_progress).progress = demand.percent
             label(R.id.progress_text).text =
-                "${if (t.tripsToday == 1) "1 trip" else "${t.tripsToday} trips"} logged · ${t.dodgedToday} bad offers dodged"
+                "${if (t.tripsToday == 1) "1 trip" else "${t.tripsToday} trips"} logged · ${t.dodgedToday} bad ${if (t.dodgedToday == 1) "offer" else "offers"} dodged"
             label(R.id.pace_text).text = HudText.pace(demand)
             label(R.id.forecast_text).text = HudText.forecast(demand)
 

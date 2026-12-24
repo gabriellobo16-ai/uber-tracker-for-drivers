@@ -104,6 +104,7 @@ class OverlayHudBinder(
     fun show() {
         place()
         wire()
+        root.foreground = GlowEdge(context, 16 * area.density, area.density)
         windowManager.addView(root, params)
         attached = true
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> handler.post(::keepOnScreen) }
@@ -277,8 +278,8 @@ class OverlayHudBinder(
     /** Smoked glass with a hint of [color] in it and a thin glowing edge. */
     private fun glass(color: Int, radiusDp: Float): GradientDrawable {
         val c = context.getColor(color)
-        fun shade(of: Int, base: Int) = base + of / 9
-        val fill = Color.argb(0xA6, shade(Color.red(c), 10), shade(Color.green(c), 14), shade(Color.blue(c), 20))
+        fun shade(of: Int, base: Int) = base + of / 8
+        val fill = Color.argb(0xA6, shade(Color.red(c), 12), shade(Color.green(c), 12), shade(Color.blue(c), 34))
         return GradientDrawable().apply {
             setColor(fill)
             cornerRadius = radiusDp * area.density
