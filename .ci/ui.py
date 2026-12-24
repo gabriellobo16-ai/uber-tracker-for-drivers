@@ -1,3 +1,5 @@
+import sys
+import os
 import subprocess, time, re, io, base64, os
 from PIL import Image
 P="com.ubertracker.drivers"
@@ -45,7 +47,9 @@ db.execute("insert into offers(timestampMs,fare,pickupMiles,pickupMinutes,tripMi
 print("upgrade",sh("install -r -g app/build/outputs/apk/debug/app-debug.apk")); sh(main); time.sleep(6); tap("I'm Online"); tap("AGREE"); tap("CONTINUE WITHOUT"); tap("Start now","Start"); time.sleep(2)
 def fake(t,wait=11): sh(f"shell am start -n {P}/.ui.FakeDriverActivity --es t "+t.encode().hex()); time.sleep(wait)
 
-for k in ("animator_duration_scale","window_animation_scale","transition_animation_scale"): sh(f"shell settings put global {k} 1")
+print("MODE",os.environ["MODE"],sh("get-state"))
+if os.environ["MODE"]=="moving":
+  for k in ("animator_duration_scale","window_animation_scale","transition_animation_scale"): sh(f"shell settings put global {k} 1")
 n=[0]
 def burst(secs, keep):
     raw=[]; t0=time.time()
@@ -66,6 +70,7 @@ def ride(fare):
 fake("Finding trips",9)
 for i in range(6): print("health",i,sh("get-state"),sh(f"shell pidof {P}")); time.sleep(3)
 burst(4,2)
+if sh("get-state")!="device": print("EMULATOR DIED"); sys.exit(1)
 ride("115.00"); shot("01_mid"); ride("90.00"); shot("02_goal"); burst(6,3)
 sh("shell wm size 840x2260"); sh("shell wm density 480"); time.sleep(6); shot("03_cover")
 print("cpu",sh(f"shell top -b -n 2 -d 3 | grep -E 'ubertracker' | tail -2")); print("gfx",sh(f"shell dumpsys gfxinfo {P} | grep -E 'Total frames|50th|90th' | head -3"))
