@@ -36,8 +36,8 @@ class RideHistoryScreen(
     private val rows = Rows()
 
     private var shifts: List<Shift> = emptyList()
-    /** Start time of the shift on screen. Null follows the newest one. */
-    private var shownStart: Long? = null
+    /** Start time of the shift on screen, kept when the phone folds or rotates. Null follows the newest one. */
+    var shownStart: Long? = null
     private var chosenId: Long? = null
     private var filter = Filter.ALL
     private var route = ShiftRoute(emptyList(), emptyList(), emptyMap(), 0.0)
@@ -51,7 +51,13 @@ class RideHistoryScreen(
         root.findViewById<View>(R.id.history_older).setOnClickListener { step(1) }
         root.findViewById<View>(R.id.history_newer).setOnClickListener { step(-1) }
         mapOf(R.id.filter_all to Filter.ALL, R.id.filter_accepted to Filter.ACCEPTED, R.id.filter_declined to Filter.DECLINED)
-            .forEach { (id, f) -> root.findViewById<View>(id).setOnClickListener { filter = f; showList() } }
+            .forEach { (id, f) ->
+                root.findViewById<View>(id).setOnClickListener {
+                    filter = f
+                    showList()
+                    if (chosenId != null && rows.rides.none { it.id == chosenId }) clearChoice()
+                }
+            }
     }
 
     private val index: Int get() = shifts.indexOfFirst { it.startMs == shownStart }.coerceAtLeast(0)
@@ -99,6 +105,12 @@ class RideHistoryScreen(
         val picked = if (again) null else ride
         map.choose(picked, picked?.let { zones.zoneForText(it.dropoff)?.center }, animate = true)
         rows.notifyDataSetChanged()
+        showNote()
+    }
+
+    private fun clearChoice() {
+        chosenId = null
+        map.choose(null, null, animate = true)
         showNote()
     }
 

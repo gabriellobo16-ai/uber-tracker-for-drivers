@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
         location = LocationSource(this)
         updater = AppUpdater(this, lifecycleScope)
         rideHistory = RideHistoryScreen(findViewById(R.id.history), repository, lifecycleScope)
+        rideHistory.shownStart = savedInstanceState?.getLong(KEY_SHIFT)?.takeIf { it != 0L }
         wire()
         showSettings()
         showTab(savedInstanceState?.getBoolean(KEY_HISTORY) == true)
@@ -114,6 +115,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(KEY_HISTORY, historyOpen)
+        rideHistory.shownStart?.let { outState.putLong(KEY_SHIFT, it) }
     }
 
     private val historyOpen: Boolean get() = findViewById<View>(R.id.history).visibility == View.VISIBLE
@@ -420,6 +422,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val KEY_HISTORY = "history"
+        private const val KEY_SHIFT = "shift"
         const val ACTION_CALCULATOR = "com.ubertracker.drivers.CALCULATOR"
         const val ACTION_DESTINATION = "com.ubertracker.drivers.DESTINATION"
         const val ACTION_REARM = "com.ubertracker.drivers.REARM"
