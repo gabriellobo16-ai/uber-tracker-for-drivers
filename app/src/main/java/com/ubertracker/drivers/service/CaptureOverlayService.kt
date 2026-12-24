@@ -148,6 +148,7 @@ class CaptureOverlayService : Service(), HudActions {
             mainScreenOpen.collect {
                 hud?.setVisible(!it)
                 pauseOcrIfNeeded()
+                if (!it) refresh() // the goal may have been changed or reset there
             }
         }
         scope.launch {
@@ -548,6 +549,17 @@ class CaptureOverlayService : Service(), HudActions {
         }
     }
 
+    override fun readerStruggling() = ocr?.struggling == true
+
+    override fun onResetGoal() {
+        if (telemetry.earnedToday <= 0) return toast("Your goal is already at $0.")
+        session.goalResetMs = System.currentTimeMillis()
+        scope.launch {
+            refresh()
+            toast("Goal is back to $0. Your rides are still saved.")
+        }
+    }
+
     override fun onManual() = open(MainActivity.ACTION_CALCULATOR)
     override fun onEditDestination() = open(MainActivity.ACTION_DESTINATION)
     override fun onRearm() = open(MainActivity.ACTION_REARM)
@@ -572,7 +584,7 @@ class CaptureOverlayService : Service(), HudActions {
     private suspend fun refresh() {
         val config = session.config
         val fresh = withContext(Dispatchers.Default) {
-            val t = repository.load(System.currentTimeMillis())
+            val t = repository.load(System.currentTimeMillis(), session.goalResetMs)
             t to ZoneAndDestinationEngine(t.zones, t.samples)
         }
         telemetry = fresh.first
@@ -588,6 +600,7 @@ class CaptureOverlayService : Service(), HudActions {
             nowMs = now, samples = telemetry.samples, buckets = telemetry.buckets, config = session.config,
             earnedToday = telemetry.earnedToday, onlineMinutesToday = telemetry.onlineMinutesToday,
             onlineMinutesInWindow = min(45L, (now - onlineSinceMs) / 60_000).toInt(), hoursLeft = hours,
+            earnedAllDay = telemetry.earnedAllDay,
         )
         val anchor = session.anchor
         val finish = session.finishMinute?.let(ShiftClock::formatTime)

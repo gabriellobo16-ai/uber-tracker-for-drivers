@@ -56,6 +56,13 @@ class LiquidBarView @JvmOverloads constructor(context: Context, attrs: Attribute
         color = Color.argb(0x8C, 2, 14, 26)
     }
 
+    /** True while the phone needs its power for something more important than moving water. */
+    var holdStill: () -> Boolean = { false }
+
+    /** Seconds the water has been moving. Stands still with it, so it never jumps. */
+    private var flowed = 0f
+    private val nextFrame = Runnable { requestFrame() }
+
     private var goal = 0.0
     private var target = 0.0
     private var from = 0.0
@@ -117,7 +124,7 @@ class LiquidBarView @JvmOverloads constructor(context: Context, attrs: Attribute
         val moving = ValueAnimator.areAnimatorsEnabled()
         val now = now()
         advance(now, moving)
-        val seconds = if (moving) (now % 3_600_000) / 1000f else 0f
+        val seconds = if (moving) flowed else 0f
         val fraction = if (goal > 0) (shown / goal).coerceIn(0.0, 1.0).toFloat() else 1f
         val reached = fraction >= 1f
 
@@ -160,7 +167,17 @@ class LiquidBarView @JvmOverloads constructor(context: Context, attrs: Attribute
         words?.let { canvas.drawBitmap(it, 0f, 0f, null) }
 
         // Smooth while the liquid flows, gentler when it only sways, to save battery on a long shift.
-        if (moving && isShown) postInvalidateDelayed(if (energy > 0.05f) FLOW_FRAME_MS else CALM_FRAME_MS)
+        removeCallbacks(nextFrame)
+        if (moving && isShown) postDelayed(nextFrame, if (energy > 0.05f) FLOW_FRAME_MS else CALM_FRAME_MS)
+    }
+
+    private fun requestFrame() {
+        if (holdStill()) postDelayed(nextFrame, HOLD_MS) else invalidate()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(nextFrame)
+        super.onDetachedFromWindow()
     }
 
     /** The shadow is a blur, so the text is only painted again when it changes. */
@@ -186,6 +203,7 @@ class LiquidBarView @JvmOverloads constructor(context: Context, attrs: Attribute
         shown = if (t >= 1f) target else from + (target - from) * eased
         val dt = (now - lastFrame).coerceIn(0, 80) / 1000f
         lastFrame = now
+        flowed = (flowed + dt) % 3_600f
         val pull = if (shown != target) 1f else 0f
         energy += (pull - energy) * (1 - exp(-dt * if (pull > energy) 5f else 1.2f))
     }
@@ -252,6 +270,7 @@ class LiquidBarView @JvmOverloads constructor(context: Context, attrs: Attribute
         const val FILL_MS = 1_800f
         const val FLOW_FRAME_MS = 33L
         const val CALM_FRAME_MS = 66L
+        const val HOLD_MS = 150L
         val INSIDE = Color.argb(0xB3, 0x0D, 0x0E, 0x2C)
         val BACK = Color.argb(0x80, 0x22, 0xD3, 0xEE)
         val MIDDLE = Color.argb(0x99, 0x2D, 0xD4, 0xBF)

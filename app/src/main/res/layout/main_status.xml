@@ -21,6 +21,8 @@
             <TextView android:id="@+id/progress_text" style="@style/Body" android:text="" />
             <TextView android:id="@+id/pace_text" style="@style/Body" android:text="" android:textColor="@color/text_primary" />
             <TextView android:id="@+id/forecast_text" style="@style/Body" android:text="" android:textColor="@color/text_primary" />
+            <Button android:id="@+id/btn_reset_goal" style="@style/Action" android:layout_width="wrap_content" android:minHeight="48dp" android:paddingStart="20dp" android:paddingEnd="20dp"
+                android:text="Reset goal" />
         </LinearLayout>
         <com.ubertracker.drivers.ui.LiquidTankView android:id="@+id/goal_tank"
             android:layout_width="104dp" android:layout_height="158dp" android:layout_marginStart="10dp" />

@@ -24,8 +24,12 @@ data class Telemetry(
     val samples: List<OfferSample> = emptyList(),
     val zones: List<Zone> = emptyList(),
     val buckets: List<HourBucket> = emptyList(),
+    /** Earned toward the goal: since the start of the day, or since the driver reset the goal. */
     val earnedToday: Double = 0.0,
     val tripsToday: Int = 0,
+    /** The whole day's earnings, which a goal reset does not change. */
+    val earnedAllDay: Double = 0.0,
+    val goalWasReset: Boolean = false,
     val dodgedToday: Int = 0,
     val onlineMinutesToday: Int = 0,
 )
@@ -34,13 +38,14 @@ class TelemetryRepository(context: Context) {
     private val db = AppDatabase.get(context)
     private val clock = ShiftClock()
 
-    suspend fun load(nowMs: Long): Telemetry {
+    suspend fun load(nowMs: Long, goalResetMs: Long): Telemetry {
         val sinceMs = nowMs - HISTORY_MS
         val rows = db.offers().since(sinceMs)
         val dayStart = clock.dayStartMs(nowMs)
-        val acceptedToday = rows.filter {
-            it.accepted && !it.inProgress && (it.completedAtMs ?: it.acceptedAtMs ?: it.timestampMs) >= dayStart
-        }
+        val goalStart = clock.goalStartMs(nowMs, goalResetMs)
+        fun countedAt(o: OfferEntity) = o.completedAtMs ?: o.acceptedAtMs ?: o.timestampMs
+        val acceptedToday = rows.filter { it.accepted && !it.inProgress && countedAt(it) >= dayStart }
+        val towardGoal = acceptedToday.filter { countedAt(it) >= goalStart }
         val buckets = db.buckets().since(sinceMs / DAY_MS).map {
             HourBucket(it.epochDay, it.hour, it.dayOfWeek, it.onlineMinutes, it.offers)
         }
@@ -50,8 +55,10 @@ class TelemetryRepository(context: Context) {
             samples = rows.mapNotNull { it.toSample() },
             zones = db.zones().all().map { it.toZone() },
             buckets = buckets,
-            earnedToday = acceptedToday.sumOf { (it.fare ?: 0.0) + it.tip },
-            tripsToday = acceptedToday.size,
+            earnedToday = towardGoal.sumOf { (it.fare ?: 0.0) + it.tip },
+            tripsToday = towardGoal.size,
+            earnedAllDay = acceptedToday.sumOf { (it.fare ?: 0.0) + it.tip },
+            goalWasReset = goalStart > dayStart,
             dodgedToday = DodgeCounter.count(
                 rows.filter { it.timestampMs >= dayStart && it.source == SOURCE_OCR }
                     .map { verdictOf(it.verdict) to it.accepted },

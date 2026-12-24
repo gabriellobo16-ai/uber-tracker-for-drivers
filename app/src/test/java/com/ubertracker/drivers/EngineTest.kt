@@ -180,6 +180,10 @@ class EngineTest {
         assertEquals("Need $25/hr", HudText.pace(s))
         assertNotNull(s.forecast)
         assertTrue(s.forecast!!.start > 142.0)
+        // After a goal reset, the forecast still uses the whole day's pace ($142 in 4 hours).
+        val reset = d.estimate(now, emptyList(), emptyList(), config, 0.0, 240, 45, 2.0, earnedAllDay = 142.0)
+        assertEquals("Goal 0% · $200 left", HudText.goal(reset))
+        assertEquals(71.0, (reset.forecast!!.start + reset.forecast!!.endInclusive) / 2, 0.01)
         val fresh = d.estimate(now, emptyList(), emptyList(), config, 0.0, 5, 5, null)
         assertNull(fresh.forecast)
         assertEquals("Est. Today: learning", HudText.forecast(fresh))

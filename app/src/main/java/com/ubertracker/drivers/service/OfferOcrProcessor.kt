@@ -64,11 +64,14 @@ class OfferOcrProcessor(
     /** The last screen that was looked at in full, or null to look again. */
     private var lastPrint: Long? = null
     @Volatile private var lastText = "" to ""
-    private var lastReadMs = 0L
+    @Volatile private var lastReadMs = 0L
 
     @Volatile private var busy = false
     @Volatile private var released = false
     @Volatile var paused = false
+
+    /** This phone is short of power right now, so anything decorative should wait for the read to finish. */
+    val struggling: Boolean get() = busy && !released && SystemClock.elapsedRealtime() - lastReadMs > SLOW_READ_MS
 
     private data class Size(val width: Int, val height: Int, val dpi: Int, val scale: Float)
 
@@ -192,8 +195,8 @@ class OfferOcrProcessor(
             repeatLastText()
             return
         }
-        busy = true
         lastReadMs = SystemClock.elapsedRealtime()
+        busy = true
         recognizer.process(InputImage.fromBitmap(cropped, 0))
             .addOnSuccessListener { text ->
                 val screen = inReadingOrder(text)
@@ -289,6 +292,7 @@ class OfferOcrProcessor(
     companion object {
         /** 400 ms is 2.5 frames per second. */
         private const val TICK_MS = 400L
+        private const val SLOW_READ_MS = 500L
         private const val MAX_SHORT_SIDE = 1080f
         private const val GRID = 48
         /** Pixels between checked points; a digit on an offer card is several times this size. */

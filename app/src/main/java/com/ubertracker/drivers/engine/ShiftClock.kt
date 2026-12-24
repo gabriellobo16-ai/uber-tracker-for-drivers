@@ -16,6 +16,9 @@ class ShiftClock(private val zoneId: ZoneId = ZoneId.systemDefault()) {
 
     fun dayStartMs(nowMs: Long): Long = driverDate(nowMs).atTime(DAY_START).atZone(zoneId).toInstant().toEpochMilli()
 
+    /** Rides finished from this moment count toward the goal: the start of the day, or today's reset if there was one. */
+    fun goalStartMs(nowMs: Long, resetMs: Long): Long = maxOf(dayStartMs(nowMs), resetMs.takeIf { it <= nowMs } ?: 0L)
+
     /** Hours until the finish time. Zero once it has passed, null when no finish time is set. */
     fun hoursLeft(nowMs: Long, finishMinuteOfDay: Int?): Double? {
         if (finishMinuteOfDay == null) return null
