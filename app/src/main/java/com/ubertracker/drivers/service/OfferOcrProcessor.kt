@@ -193,14 +193,17 @@ class OfferOcrProcessor(
             return
         }
         busy = true
+        val t0 = SystemClock.elapsedRealtime(); android.util.Log.i("RT", "ocr start whole=$whole ${cropped.width}x${cropped.height}")
         lastReadMs = SystemClock.elapsedRealtime()
         recognizer.process(InputImage.fromBitmap(cropped, 0))
             .addOnSuccessListener { text ->
                 val screen = inReadingOrder(text)
+                android.util.Log.i("RT", "ocr done ${SystemClock.elapsedRealtime() - t0}ms: ${screen.replace(10.toChar(), 47.toChar()).take(120)}")
                 lastText = (if (whole) inReadingOrder(text, card) else screen) to screen
                 if (paused) handler?.post { deduper.reset(); lastPrint = null } // unread, so look at this screen again later
                 else if (!released) onText(lastText.first, lastText.second)
             }
+            .addOnFailureListener { android.util.Log.i("RT", "ocr FAILED $it") }
             .addOnCompleteListener {
                 cropped.recycle()
                 busy = false
