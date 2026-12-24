@@ -549,6 +549,8 @@ class CaptureOverlayService : Service(), HudActions {
         }
     }
 
+    override fun readerStruggling() = ocr?.struggling == true
+
     override fun onResetGoal() {
         if (telemetry.earnedToday <= 0) return toast("Your goal is already at $0.")
         session.goalResetMs = System.currentTimeMillis()

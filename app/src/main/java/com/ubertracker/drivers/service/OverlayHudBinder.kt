@@ -62,6 +62,7 @@ interface HudActions {
     fun onManual()
     fun onRearm()
     fun onResetGoal()
+    fun readerStruggling(): Boolean
     fun onMoved(screen: String, x: Int, y: Int)
 }
 
@@ -263,6 +264,7 @@ class OverlayHudBinder(
         view(R.id.hud_anchor).setOnClickListener { actions.onEditDestination() }
         view(R.id.hud_pace).setOnClickListener { actions.onEditDestination() }
         view(R.id.chip_deadhead).setOnClickListener { actions.onDeadhead() }
+        root.findViewById<LiquidBarView>(R.id.hud_progress).holdStill = actions::readerStruggling
         // Two taps, so a stray touch while driving can't clear the count.
         view(R.id.hud_reset).setOnClickListener {
             handler.removeCallbacks(forgetReset)
