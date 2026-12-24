@@ -24,7 +24,7 @@ Toolchain: Android Gradle Plugin 9.2.1 with its built-in Kotlin, Gradle 9.4.1, K
 ## Test on a phone first
 
 1. Install the debug APK, tap **I'm Online**, and allow the floating strip.
-2. In **Calibrate offer area**, load a screenshot of a real offer, fit the box, and tap **Test read**.
+2. Hold the app icon and choose **Calibrate offer area**. Load a screenshot of a real offer, fit the box, and tap **Test read**.
    Offer cards vary by city and change over time. If a number is missed, add the card's text as a new case
    in `OfferParserTest` and adjust `OfferParser`.
 3. If the strip says "This screen can't be read", the driver app is blocking capture. The manual calculator still works.
@@ -51,7 +51,10 @@ Uber has said that third-party tools that bypass its system break its terms. Rea
 - Statistics stay `UNKNOWN` or `LEARNING ZONES` until there are enough of the driver's own offers:
   8 offers and 5 waits for a zone, 5 waits for a drop-off tag, about 5 online hours for a general demand baseline.
 - An address on a card has no coordinates, and looking one up needs the internet. The app learns where an area is
-  from nearby pickups, or from zones the driver adds. Until then `TOWARD HOME` and return miles stay unknown.
+  from nearby pickups, Until then `TOWARD HOME` and return miles stay unknown.
+- Zones are learned in the background and have no screen of their own. `ZonePackCodec` is kept but nothing in the app calls it.
+- **Ride History** draws each shift from positions recorded while online. Pickups and drop-offs are estimated from where
+  the car stopped, using the time and distance on the card. There are no street names, because map tiles need the internet.
 - After **Log**, the trip is assumed to take as long as the card said. The next wait is counted from then.
 
 ## Choices that differ from the original spec

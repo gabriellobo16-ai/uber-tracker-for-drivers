@@ -24,6 +24,31 @@ data class OfferEntity(
     val tip: Double = 0.0,
     /** "OCR" or "MANUAL". */
     val source: String,
+    /** Addresses as printed on the card. */
+    val pickupArea: String? = null,
+    val dropoffArea: String? = null,
+    /** Where the driver was when the offer came in. */
+    val lat: Double? = null,
+    val lon: Double? = null,
+)
+
+@Entity(tableName = "shifts")
+data class ShiftEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val startMs: Long,
+    /** Moved forward every minute while online, so a killed app still leaves a sensible end time. */
+    val endMs: Long,
+)
+
+@Entity(tableName = "track_points", indices = [Index("shiftId")])
+data class TrackPointEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val shiftId: Long,
+    val timeMs: Long,
+    val lat: Double,
+    val lon: Double,
+    /** First position after going online, so time spent offline is not counted as driving. */
+    val newStretch: Boolean,
 )
 
 @Entity(tableName = "zones")

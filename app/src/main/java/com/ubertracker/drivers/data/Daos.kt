@@ -57,3 +57,27 @@ interface HourBucketDao {
     @Query("SELECT * FROM hour_buckets WHERE epochDay >= :sinceEpochDay")
     suspend fun since(sinceEpochDay: Long): List<HourBucketEntity>
 }
+
+@Dao
+interface ShiftDao {
+    @Insert
+    suspend fun insert(shift: ShiftEntity): Long
+
+    @Query("UPDATE shifts SET endMs = :endMs WHERE id = :id")
+    suspend fun setEnd(id: Long, endMs: Long)
+
+    @Query("SELECT * FROM shifts ORDER BY startMs DESC LIMIT 1")
+    suspend fun latest(): ShiftEntity?
+
+    @Query("SELECT * FROM shifts ORDER BY startMs DESC")
+    suspend fun all(): List<ShiftEntity>
+
+    @Insert
+    suspend fun addPoint(point: TrackPointEntity)
+
+    @Query("SELECT * FROM track_points WHERE shiftId = :shiftId ORDER BY timeMs, id")
+    suspend fun points(shiftId: Long): List<TrackPointEntity>
+
+    @Query("DELETE FROM track_points WHERE timeMs < :beforeMs")
+    suspend fun deletePointsBefore(beforeMs: Long)
+}

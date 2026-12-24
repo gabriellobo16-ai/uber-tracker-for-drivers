@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.location.LocationRequest
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
@@ -37,15 +38,23 @@ class LocationSource(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    fun start() {
+    fun start(onFix: (Location) -> Unit = {}) {
         if (!permitted || listener != null) return
-        val l = listenerFor { last = GeoPoint(it.latitude, it.longitude) }
+        val l = listenerFor {
+            last = GeoPoint(it.latitude, it.longitude)
+            onFix(it)
+        }
         listener = l
         providers().forEach { p ->
             // With only coarse permission, GPS throws on older versions; the network provider still works.
             runCatching {
                 manager.getLastKnownLocation(p)?.takeIf(::isRecent)?.let { last = GeoPoint(it.latitude, it.longitude) }
-                manager.requestLocationUpdates(p, UPDATE_MS, UPDATE_METERS, l, Looper.getMainLooper())
+                if (Build.VERSION.SDK_INT >= 31) {
+                    // Without this, the fused provider saves power and the route misses turns.
+                    val request = LocationRequest.Builder(UPDATE_MS).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY)
+                        .setMinUpdateDistanceMeters(UPDATE_METERS).build()
+                    manager.requestLocationUpdates(p, request, context.mainExecutor, l)
+                } else manager.requestLocationUpdates(p, UPDATE_MS, UPDATE_METERS, l, Looper.getMainLooper())
             }
         }
     }
@@ -91,7 +100,7 @@ class LocationSource(private val context: Context) {
     }
 
     private companion object {
-        const val UPDATE_MS = 20_000L
-        const val UPDATE_METERS = 100f
+        const val UPDATE_MS = 8_000L
+        const val UPDATE_METERS = 25f
     }
 }
