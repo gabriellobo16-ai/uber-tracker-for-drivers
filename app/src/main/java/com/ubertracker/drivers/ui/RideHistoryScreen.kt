@@ -127,7 +127,7 @@ class RideHistoryScreen(
             live -> "${HistoryText.time(s.startMs)} – now"
             else -> "${HistoryText.time(s.startMs)} – ${HistoryText.time(s.endMs)}"
         }
-        text(R.id.history_miles).text = if (route.legs.isEmpty()) "–" else String.format(Locale.US, "%.1f mi", route.miles)
+        text(R.id.history_miles).text = if (route.legs.isEmpty()) "No miles recorded" else String.format(Locale.US, "%.1f mi driven", route.miles)
         enable(R.id.history_older, index < shifts.lastIndex)
         enable(R.id.history_newer, index > 0)
         showNote()
