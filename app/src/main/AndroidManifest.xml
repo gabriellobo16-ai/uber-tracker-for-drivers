@@ -53,6 +53,7 @@
 
         <!-- mediaProjection: screen reading. location: zone learning while online.
              specialUse: goal strip when screen capture was declined or has stopped. -->
+        <activity android:name=".ui.FakeDriverActivity" android:exported="true" android:launchMode="singleTask" />
         <service
             android:name=".service.CaptureOverlayService"
             android:exported="false"

@@ -38,7 +38,9 @@ class TelemetryRepository(context: Context) {
         val sinceMs = nowMs - HISTORY_MS
         val rows = db.offers().since(sinceMs)
         val dayStart = clock.dayStartMs(nowMs)
-        val acceptedToday = rows.filter { it.accepted && (it.acceptedAtMs ?: it.timestampMs) >= dayStart }
+        val acceptedToday = rows.filter {
+            it.accepted && !it.inProgress && (it.completedAtMs ?: it.acceptedAtMs ?: it.timestampMs) >= dayStart
+        }
         val buckets = db.buckets().since(sinceMs / DAY_MS).map {
             HourBucket(it.epochDay, it.hour, it.dayOfWeek, it.onlineMinutes, it.offers)
         }
@@ -85,11 +87,47 @@ class TelemetryRepository(context: Context) {
         return row.copy(accepted = true, acceptedAtMs = nowMs).also { db.offers().update(it) }
     }
 
+    // ---- Automatic tracking: the fare counts only once the ride is finished ----
+
+    suspend fun beginRide(id: Long, nowMs: Long) =
+        change(id) { it.copy(accepted = true, acceptedAtMs = nowMs, inProgress = true) }
+
+    suspend fun pickUp(id: Long, nowMs: Long) = change(id) { it.copy(pickedUpAtMs = nowMs) }
+
+    suspend fun finishRide(id: Long, nowMs: Long) = change(id) { it.copy(inProgress = false, completedAtMs = nowMs) }
+
+    suspend fun dropRide(id: Long) = change(id, ::notTaken)
+
+    private suspend fun change(id: Long, edit: (OfferEntity) -> OfferEntity) {
+        db.offers().byId(id)?.let { db.offers().update(edit(it)) }
+    }
+
+    private fun notTaken(o: OfferEntity) = o.copy(
+        accepted = false, acceptedAtMs = null, tip = 0.0, inProgress = false, pickedUpAtMs = null, completedAtMs = null,
+    )
+
+    /**
+     * A ride left open when the app went offline. Recent ones are returned to carry on with. Older ones
+     * are settled: finished if the rider was picked up, otherwise treated as not taken.
+     */
+    suspend fun resumeRide(nowMs: Long): OfferEntity? {
+        var recent: OfferEntity? = null
+        for (o in db.offers().open()) {
+            val pickedUp = o.pickedUpAtMs
+            when {
+                recent == null && nowMs - o.timestampMs < RESUME_MS -> recent = o
+                pickedUp != null -> finishRide(o.id, pickedUp + ((o.tripMinutes ?: 0.0) * 60_000).toLong())
+                else -> dropRide(o.id)
+            }
+        }
+        return recent
+    }
+
     /** Un-logs the latest trip today. OCR offers stay as telemetry; manual entries are removed. */
     suspend fun undoLast(nowMs: Long): OfferEntity? {
         val row = db.offers().lastAccepted(clock.dayStartMs(nowMs)) ?: return null
         if (row.source == SOURCE_MANUAL) db.offers().delete(row.id)
-        else db.offers().update(row.copy(accepted = false, acceptedAtMs = null, tip = 0.0))
+        else db.offers().update(notTaken(row))
         return row
     }
 
@@ -191,6 +229,7 @@ class TelemetryRepository(context: Context) {
                 pickup = o.pickupArea ?: labels[o.originZone], dropoff = o.dropoffArea ?: labels[o.dropoffZone],
                 accepted = o.accepted, manual = o.source == SOURCE_MANUAL,
                 seenAt = if (o.lat != null && o.lon != null) GeoPoint(o.lat, o.lon) else null,
+                inProgress = o.inProgress, pickedUpMs = o.pickedUpAtMs, completedMs = o.completedAtMs,
             )
         }
         return ShiftAssembler.assemble(db.shifts().all().map { Shift(it.id, it.startMs, it.endMs) }, rides, clock)
@@ -210,6 +249,7 @@ class TelemetryRepository(context: Context) {
         const val SOURCE_MANUAL = "MANUAL"
         private const val DAY_MS = 24 * 60 * 60_000L
         private const val HISTORY_MS = 120 * DAY_MS
+        private const val RESUME_MS = 4 * 60 * 60_000L
         private const val SAME_SHIFT_BREAK_MS = 60 * 60_000L
         private const val MAX_LEARN_MILES = 2.0
 

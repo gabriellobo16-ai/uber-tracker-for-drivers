@@ -31,7 +31,7 @@ class EngineTest {
         CheatCodeEngine(ZoneAndDestinationEngine(zones, s), config)
 
     private fun CheatCodeEngine.judge(o: ParsedOffer, from: GeoPoint? = null, closer: Boolean = false, deadhead: Double = 1.0) =
-        evaluate(o, DemandLevelInput.UNKNOWN, from, home, deadhead, closer)
+        evaluate(o, from, home, deadhead, closer)
 
     @Test fun netMathIsExact() {
         val e = engine().judge(offer(15.0, 10.0, 30.0))
@@ -99,19 +99,32 @@ class EngineTest {
         assertEquals(0.0, e.extraMinutes, 0.0)
     }
 
-    @Test fun closerModeFavorsHomeAndPenalizesAway() {
-        val borderline = offer(11.5, 10.0, 30.0, "Congress Ave, Austin") // 17/hr net, below the 20 floor
-        val far = GeoPoint(30.40, -97.74)
-        assertEquals(Verdict.DECLINE, engine().judge(borderline, far).verdict)
-        val closer = engine().judge(borderline, far, closer = true)
-        assertEquals(Verdict.ACCEPT, closer.verdict)
-        assertEquals(RouteTag.TOWARD_HOME, closer.route)
-        assertEquals(HapticSignature.TRIPLE_CRISP, closer.haptic)
-
-        val noHistory = engine(s = emptyList())
-        val away = noHistory.judge(offer(16.0, 10.0, 30.0, "Ranch Rd"), downtown.center, closer = true)
+    @Test fun onlyTheHourlyGoalDecidesRedOrGreen() {
+        // $24/hr net on a $20 goal, with every other reason to dislike it.
+        val picky = CheatCodeEngine(ZoneAndDestinationEngine(listOf(downtown, suburb), emptyList()), config.copy(minPerMile = 5.0))
+        val away = picky.evaluate(offer(15.0, 10.0, 30.0, "Ranch Rd"), downtown.center, home, closerMode = true)
         assertEquals(RouteTag.AWAY, away.route)
-        assertEquals(Verdict.DECLINE, away.verdict)
+        assertEquals(Verdict.ACCEPT, away.verdict)
+        assertEquals("$4/hr over your $20 · takes you away from home", away.reason)
+        // Far above the goal stays green.
+        assertEquals(Verdict.ACCEPT, engine().judge(offer(80.0, 10.0, 30.0)).verdict)
+        // Exactly at the goal is green, one step under is red.
+        assertEquals(Verdict.ACCEPT, engine().judge(offer(13.0, 10.0, 30.0)).verdict)
+        val under = engine().judge(offer(12.0, 10.0, 30.0, "Congress Ave, Austin"), GeoPoint(30.40, -97.74), closer = true)
+        assertEquals(Verdict.DECLINE, under.verdict)
+        assertEquals("$2/hr under your $20 · 9 mi closer to home", under.reason)
+    }
+
+    @Test fun ridesHomeGetTheirOwnBuzz() {
+        val e = engine().judge(offer(15.0, 10.0, 30.0, "Congress Ave, Austin"), GeoPoint(30.40, -97.74), closer = true)
+        assertEquals(HapticSignature.TRIPLE_CRISP, e.haptic)
+    }
+
+    @Test fun hudShowsFareAndMiles() {
+        val o = ParsedOffer(14.75, 1.2, 5.0, 9.4, 23.0, null, null, true)
+        assertEquals("$14.75 · 10.6 mi", HudText.fareAndMiles(o))
+        assertEquals("1.2 mi to pickup + 9.4 mi trip · 28 min", HudText.milesSplit(o))
+        assertEquals("Fare ? · 9.4 mi trip", HudText.fareAndMiles(o.copy(fare = null, pickupMiles = null)))
     }
 
     @Test fun closerModeIsTheLastHour() {

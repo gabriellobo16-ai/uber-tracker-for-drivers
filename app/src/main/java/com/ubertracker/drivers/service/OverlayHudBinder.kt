@@ -31,6 +31,7 @@ import com.ubertracker.drivers.engine.HapticSignature
 import com.ubertracker.drivers.engine.HudLayout
 import com.ubertracker.drivers.engine.HudText
 import com.ubertracker.drivers.engine.OfferEvaluation
+import com.ubertracker.drivers.engine.ParsedOffer
 import com.ubertracker.drivers.engine.RouteTag
 import com.ubertracker.drivers.engine.ScreenArea
 import com.ubertracker.drivers.engine.Verdict
@@ -47,6 +48,8 @@ data class HudState(
     val anchor: String,
     val coach: String,
     val dodged: Int,
+    /** Two lines about the ride being tracked, or null. */
+    val ride: Pair<String, String>? = null,
 )
 
 interface HudActions {
@@ -177,6 +180,13 @@ class OverlayHudBinder(
             setTextColor(context.getColor(if (s.coach.isEmpty()) R.color.text_secondary else R.color.neon_green))
         }
         text(R.id.hud_dodged).text = String.format(Locale.US, "Dodged: %d", s.dodged)
+        val ride = text(R.id.hud_ride)
+        show(ride, s.ride != null)
+        s.ride?.let { (title, progress) ->
+            ride.text = "$title\n$progress"
+            ride.background = glass(R.color.neon_green, 12f)
+        }
+        text(R.id.action_log).text = if (s.ride != null) "Done" else "Log"
         showDetails()
 
         val banner = text(R.id.hud_banner)
@@ -193,7 +203,7 @@ class OverlayHudBinder(
         for (id in DETAIL_ROWS) show(view(id), visible)
     }
 
-    fun showOffer(e: OfferEvaluation, deadhead: Double) {
+    fun showOffer(offer: ParsedOffer, e: OfferEvaluation, deadhead: Double) {
         val card = view(R.id.hud_verdict)
         val (title, color) = when (e.verdict) {
             Verdict.ACCEPT -> "YES · ACCEPT" to R.color.neon_green
@@ -206,6 +216,10 @@ class OverlayHudBinder(
             setTextColor(context.getColor(color))
             setShadowLayer(14f, 0f, 0f, context.getColor(color) and 0x00FFFFFF or (0x99 shl 24))
         }
+        text(R.id.verdict_fare).text = HudText.fareAndMiles(offer)
+        val split = HudText.milesSplit(offer)
+        text(R.id.verdict_miles).text = split
+        show(text(R.id.verdict_miles), split != null)
         text(R.id.verdict_numbers).text = HudText.numbers(e)
         show(text(R.id.verdict_numbers), e.netHourly != null)
         text(R.id.verdict_reason).text = HudText.detail(e)

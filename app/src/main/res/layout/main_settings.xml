@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <merge xmlns:android="http://schemas.android.com/apk/res/android">
     <LinearLayout style="@style/Card">
-        <TextView style="@style/Section" android:text="Goal and floors" />
+        <TextView style="@style/Section" android:text="Your goals" />
         <TextView style="@style/FieldLabel" android:labelFor="@+id/set_goal" android:text="Daily goal ($)" />
         <EditText android:id="@+id/set_goal" style="@style/Field" android:inputType="numberDecimal" android:hint="" />
-        <TextView style="@style/FieldLabel" android:labelFor="@+id/set_hourly" android:text="Minimum net $/hr" />
+        <TextView style="@style/FieldLabel" android:labelFor="@+id/set_hourly" android:text="Your $/hr goal, after car costs. Offers under it are red." />
         <EditText android:id="@+id/set_hourly" style="@style/Field" android:inputType="numberDecimal" android:hint="" />
-        <TextView style="@style/FieldLabel" android:labelFor="@+id/set_per_mile" android:text="Minimum $/mi" />
+        <TextView style="@style/FieldLabel" android:labelFor="@+id/set_per_mile" android:text="Low $/mi note (never turns an offer red)" />
         <EditText android:id="@+id/set_per_mile" style="@style/Field" android:inputType="numberDecimal" android:hint="" />
         <TextView style="@style/FieldLabel" android:labelFor="@+id/set_cost" android:text="Vehicle cost per mile ($)" />
         <EditText android:id="@+id/set_cost" style="@style/Field" android:inputType="numberDecimal" android:hint="" />

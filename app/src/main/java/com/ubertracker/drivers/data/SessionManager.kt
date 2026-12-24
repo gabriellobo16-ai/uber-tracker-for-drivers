@@ -69,10 +69,10 @@ class SessionManager private constructor(private val prefs: SharedPreferences) {
     fun setCrop(landscape: Boolean, c: CropFractions) =
         prefs.edit().putString(cropKey(landscape), "${c.left},${c.top},${c.right},${c.bottom}").apply()
 
-    /** The driver has read what screen reading and location are used for. Asked again in 1.0.5, which added routes. */
+    /** The driver has read what screen reading and location are used for. Asked again in 1.0.6, which added ride tracking. */
     var disclosureAccepted: Boolean
-        get() = prefs.getBoolean("disclosure_routes", false)
-        set(v) = prefs.edit().putBoolean("disclosure_routes", v).apply()
+        get() = prefs.getBoolean("disclosure_rides", false)
+        set(v) = prefs.edit().putBoolean("disclosure_rides", v).apply()
 
     /** HUD position for one screen shape, or null until the driver has dragged it there. */
     fun hudPosition(screen: String): Pair<Int, Int>? {

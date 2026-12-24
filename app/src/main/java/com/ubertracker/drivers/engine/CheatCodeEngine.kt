@@ -52,7 +52,6 @@ class CheatCodeEngine(
 
     fun evaluate(
         offer: ParsedOffer,
-        demand: DemandLevelInput,
         driverLocation: GeoPoint?,
         anchor: DestinationAnchor?,
         deadhead: Double = 1.0,
@@ -84,35 +83,28 @@ class CheatCodeEngine(
         val netHourly = net * 60 / (minutes + extraMinutes)
         val perMile = if (miles + extraMiles > 0) fare / (miles + extraMiles) else null
 
-        val routeFactor = when {
-            !closerMode -> 1.0
-            route.tag == RouteTag.TOWARD_HOME -> CLOSER_BOOST
-            route.tag == RouteTag.AWAY -> AWAY_PENALTY
-            else -> 1.0
-        }
-        val hourlyFloor = config.minHourly * demand.floorMultiplier
-        val mileFloor = config.minPerMile * demand.floorMultiplier
-        val hourlyOk = netHourly * routeFactor >= hourlyFloor
-        val mileOk = perMile == null || perMile * routeFactor >= mileFloor
-        val accept = net > 0 && hourlyOk && mileOk
-
-        // How far the weaker of the two numbers is from its floor.
-        val ratio = minOf(
-            if (hourlyFloor > 0) netHourly * routeFactor / hourlyFloor else 2.0,
-            if (mileFloor > 0 && perMile != null) perMile * routeFactor / mileFloor else 2.0,
-        )
+        // Green or red depends on one thing: does this ride pay the hourly rate the driver asked for?
+        // Everything else is a note, so a ride above the goal is never red. Compared in whole cents,
+        // the way it is shown.
+        val goal = config.minHourly
+        val accept = net > 0 && (netHourly * 100).roundToInt() >= (goal * 100).roundToInt()
+        val ratio = if (goal > 0) netHourly / goal else 2.0
         val match = (ratio * 50).toInt().let { if (accept) it.coerceIn(50, 99) else it.coerceIn(0, 49) }
 
-        val reason = when {
-            accept && closerMode && route.tag == RouteTag.TOWARD_HOME ->
-                "Heads home, ${route.milesCloser!!.roundToInt()} mi closer"
-            accept -> "Beats your $${hourlyFloor.roundToInt()}/hr floor"
-            trap != null -> "Drop-off usually leaves you waiting or driving back empty"
-            closerMode && route.tag == RouteTag.AWAY -> "Takes you away from home near the end of your shift"
-            !hourlyOk -> "Under your $${hourlyFloor.roundToInt()}/hr floor"
-            !mileOk -> "Under your per-mile floor"
-            else -> "Costs more than it pays"
+        val gap = kotlin.math.abs(netHourly - goal).roundToInt()
+        val against = when {
+            gap == 0 -> "Right at your $${goal.roundToInt()}/hr"
+            accept -> "$$gap/hr over your $${goal.roundToInt()}"
+            else -> "$$gap/hr under your $${goal.roundToInt()}"
         }
+        val note = when {
+            trap != null -> "drop-off is usually slow"
+            closerMode && route.tag == RouteTag.TOWARD_HOME -> "${route.milesCloser!!.roundToInt()} mi closer to home"
+            closerMode && route.tag == RouteTag.AWAY -> "takes you away from home"
+            perMile != null && perMile < config.minPerMile -> "low pay per mile"
+            else -> null
+        }
+        val reason = listOfNotNull(against, note).joinToString(" · ")
         val haptic = when {
             accept && closerMode && route.tag == RouteTag.TOWARD_HOME -> HapticSignature.TRIPLE_CRISP
             accept -> HapticSignature.DOUBLE_CRISP
@@ -164,15 +156,6 @@ class CheatCodeEngine(
         const val HIGH_WAIT_MINUTES = 6.0
         const val IDLE_BEFORE_COACHING = 5.0
         const val MIN_SHIFT_GAIN = 2.0
-        const val CLOSER_BOOST = 1.25
-        const val AWAY_PENALTY = 0.70
-    }
-}
-
-/** The part of the demand snapshot that changes a verdict. */
-data class DemandLevelInput(val level: DemandLevel, val floorMultiplier: Double) {
-    companion object {
-        val UNKNOWN = DemandLevelInput(DemandLevel.UNKNOWN, 1.0)
     }
 }
 

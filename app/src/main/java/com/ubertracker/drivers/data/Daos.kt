@@ -24,8 +24,11 @@ interface OfferDao {
     @Query("SELECT * FROM offers ORDER BY timestampMs")
     suspend fun all(): List<OfferEntity>
 
-    @Query("SELECT * FROM offers WHERE accepted = 1 AND acceptedAtMs >= :sinceMs ORDER BY acceptedAtMs DESC LIMIT 1")
+    @Query("SELECT * FROM offers WHERE accepted = 1 AND inProgress = 0 AND COALESCE(completedAtMs, acceptedAtMs) >= :sinceMs ORDER BY COALESCE(completedAtMs, acceptedAtMs) DESC LIMIT 1")
     suspend fun lastAccepted(sinceMs: Long): OfferEntity?
+
+    @Query("SELECT * FROM offers WHERE inProgress = 1 ORDER BY timestampMs DESC")
+    suspend fun open(): List<OfferEntity>
 
     @Query("DELETE FROM offers WHERE id = :id")
     suspend fun delete(id: Long)
