@@ -1,0 +1,59 @@
+package com.ubertracker.drivers.data
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import androidx.room.Upsert
+
+@Dao
+interface OfferDao {
+    @Insert
+    suspend fun insert(offer: OfferEntity): Long
+
+    @Update
+    suspend fun update(offer: OfferEntity)
+
+    @Query("SELECT * FROM offers WHERE id = :id")
+    suspend fun byId(id: Long): OfferEntity?
+
+    @Query("SELECT * FROM offers WHERE timestampMs >= :sinceMs ORDER BY timestampMs")
+    suspend fun since(sinceMs: Long): List<OfferEntity>
+
+    @Query("SELECT * FROM offers ORDER BY timestampMs")
+    suspend fun all(): List<OfferEntity>
+
+    @Query("SELECT * FROM offers WHERE accepted = 1 AND acceptedAtMs >= :sinceMs ORDER BY acceptedAtMs DESC LIMIT 1")
+    suspend fun lastAccepted(sinceMs: Long): OfferEntity?
+
+    @Query("DELETE FROM offers WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface ZoneDao {
+    @Upsert
+    suspend fun upsert(zone: ZoneEntity)
+
+    @Upsert
+    suspend fun upsertAll(zones: List<ZoneEntity>)
+
+    @Query("SELECT * FROM zones WHERE `key` = :key")
+    suspend fun byKey(key: String): ZoneEntity?
+
+    @Query("SELECT * FROM zones ORDER BY custom DESC, label")
+    suspend fun all(): List<ZoneEntity>
+}
+
+@Dao
+interface HourBucketDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfMissing(bucket: HourBucketEntity): Long
+
+    @Query("UPDATE hour_buckets SET onlineMinutes = onlineMinutes + :minutes, offers = offers + :offers WHERE epochDay = :epochDay AND hour = :hour")
+    suspend fun add(epochDay: Long, hour: Int, minutes: Int, offers: Int)
+
+    @Query("SELECT * FROM hour_buckets WHERE epochDay >= :sinceEpochDay")
+    suspend fun since(sinceEpochDay: Long): List<HourBucketEntity>
+}

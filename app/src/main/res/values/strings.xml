@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Uber Tracker for Drivers</string>
+    <string name="disclaimer">Independent driver-assist tool. Not affiliated with, endorsed by, or sponsored by Uber. It only reads your own screen, on this device. You make every decision and every tap.</string>
+    <string name="go_online">I\'m Online</string>
+    <string name="go_offline">I\'m Offline</string>
+    <string name="channel_name">Online session</string>
+    <string name="notification_title">You\'re online</string>
+    <string name="notification_text_pro">Reading offers on this device only</string>
+    <string name="notification_text_free">Goal strip is showing</string>
+    <string name="rearm">⚠ Capture stopped — Tap to Re-arm OCR</string>
+    <string name="calibrate">Calibrate offer area</string>
+    <string name="calibration_help">Drag the box or its corners so it surrounds the whole offer card, then test it. Using a screenshot of a real offer gives the best result.</string>
+</resources>

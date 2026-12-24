@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fitsSystemWindows="true" android:orientation="vertical" android:padding="16dp">
+    <TextView style="@style/Section" android:layout_marginTop="0dp" android:text="@string/calibrate" />
+    <TextView style="@style/Body" android:text="@string/calibration_help" />
+    <com.ubertracker.drivers.ui.CropBoxView android:id="@+id/crop_view"
+        android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_marginTop="12dp" android:layout_weight="1"
+        android:contentDescription="Offer area. Drag the box or its corners." />
+    <TextView android:id="@+id/calibration_result" style="@style/Body" android:maxLines="5" android:text="Not tested yet." />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <Button android:id="@+id/btn_pick" style="@style/Action" android:layout_width="0dp" android:layout_weight="1" android:text="Use screenshot" />
+        <Button android:id="@+id/btn_test" style="@style/Action" android:layout_width="0dp" android:layout_weight="1" android:layout_marginStart="8dp" android:text="Test read" />
+        <Button android:id="@+id/btn_save" style="@style/Action" android:layout_width="0dp" android:layout_weight="1" android:layout_marginStart="8dp" android:text="Save" />
+    </LinearLayout>
+</LinearLayout>

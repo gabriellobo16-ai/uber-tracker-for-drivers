@@ -1,0 +1,519 @@
+package com.ubertracker.drivers.service
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.graphics.drawable.Icon
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
+import android.widget.Toast
+import com.ubertracker.drivers.R
+import com.ubertracker.drivers.data.OfferEntity
+import com.ubertracker.drivers.data.SessionManager
+import com.ubertracker.drivers.data.Telemetry
+import com.ubertracker.drivers.data.TelemetryRepository
+import com.ubertracker.drivers.engine.AreaNames
+import com.ubertracker.drivers.engine.CheatCodeEngine
+import com.ubertracker.drivers.engine.DemandLevelInput
+import com.ubertracker.drivers.engine.DemandPaceEstimator
+import com.ubertracker.drivers.engine.DemandSnapshot
+import com.ubertracker.drivers.engine.OfferEvaluation
+import com.ubertracker.drivers.engine.OfferParser
+import com.ubertracker.drivers.engine.OfferStabilizer
+import com.ubertracker.drivers.engine.ParsedOffer
+import com.ubertracker.drivers.engine.ShiftClock
+import com.ubertracker.drivers.engine.ZoneAndDestinationEngine
+import com.ubertracker.drivers.ui.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** Exists only between "I'm Online" and "I'm Offline". Nothing in the app starts it any other way. */
+class CaptureOverlayService : Service(), HudActions {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val database = Mutex() // keeps an update from overtaking the insert it depends on
+    private val clock = ShiftClock()
+    private val estimator = DemandPaceEstimator()
+    private val stabilizer = OfferStabilizer()
+
+    private lateinit var session: SessionManager
+    private lateinit var repository: TelemetryRepository
+    private lateinit var location: LocationSource
+    private var hud: OverlayHudBinder? = null
+    private var ocr: OfferOcrProcessor? = null
+    private var projection: MediaProjection? = null
+
+    private var pro = false
+    private var capture = CaptureState.OFF
+    private var telemetry = Telemetry()
+    private var zones = ZoneAndDestinationEngine(emptyList(), emptyList())
+    private var engine: CheatCodeEngine? = null
+    private var snapshot: DemandSnapshot? = null
+
+    private var onlineSinceMs = 0L
+    /** Start of the current wait. Lies in the future while a logged trip is still being driven. */
+    private var waitStartMs = 0L
+    private var waitZone: String? = null
+    /** Start of the time without a passenger, which declined offers do not reset. */
+    private var idleSinceMs = 0L
+
+    private class LiveOffer(var offer: ParsedOffer, var evaluation: OfferEvaluation, var dropoffZone: String?, val seenAtMs: Long) {
+        var rowId: Long? = null
+    }
+
+    private var live: LiveOffer? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> {
+                val consent = consentFrom(intent)
+                if (!isRunning) goOnline(consent) else if (consent != null) rearm(consent)
+            }
+            ACTION_STOP -> goOffline()
+            else -> if (!isRunning) stopSelf()
+        }
+        return START_NOT_STICKY // never come back without the driver
+    }
+
+    // ---- Online / offline ----
+
+    private fun goOnline(consent: Intent?) {
+        session = SessionManager.get(this)
+        repository = TelemetryRepository(this)
+        location = LocationSource(this)
+        pro = session.isPro
+        val now = System.currentTimeMillis()
+        onlineSinceMs = now
+        waitStartMs = now
+        idleSinceMs = now
+        engine = CheatCodeEngine(zones, session.config) // usable before the first database load
+        isRunning = true
+        enterForeground(withProjection = pro && consent != null)
+
+        if (!Settings.canDrawOverlays(this)) return goOffline()
+        val h = OverlayHudBinder(this, this)
+        try {
+            h.show(session.hudX, session.hudY)
+        } catch (e: RuntimeException) { // permission withdrawn between the check and here
+            return goOffline()
+        }
+        hud = h
+
+        if (pro) {
+            location.start()
+            capture = CaptureState.STOPPED
+            if (consent != null) startCapture(consent)
+            scope.launch {
+                ForegroundAppWatcher(this@CaptureOverlayService) { session.driverPackages }.watch(::onUberStatus)
+            }
+        }
+        scope.launch {
+            refresh()
+            waitZone = zones.zoneAt(location.last)?.key
+            var ticks = 0
+            while (true) {
+                delay(TICK_MS)
+                if (++ticks % TICKS_PER_MINUTE == 0) {
+                    write { repository.addOnline(System.currentTimeMillis(), minutes = 1) }
+                    refresh()
+                } else render()
+            }
+        }
+    }
+
+    private fun goOffline() {
+        scope.cancel() // stops the foreground-app watcher first
+        if (::location.isInitialized) location.stop()
+        releaseCapture()
+        hud?.remove()
+        hud = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        isRunning = false
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        if (isRunning) goOffline()
+        super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        hud?.onScreenChanged()
+        ocr?.onScreenChanged()
+    }
+
+    // ---- Capture ----
+
+    @Suppress("DEPRECATION")
+    private fun consentFrom(intent: Intent): Intent? {
+        if (intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED) != Activity.RESULT_OK) return null
+        return if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(EXTRA_CONSENT, Intent::class.java)
+        else intent.getParcelableExtra(EXTRA_CONSENT)
+    }
+
+    private fun rearm(consent: Intent) {
+        if (!pro) return
+        releaseCapture()
+        enterForeground(withProjection = true)
+        startCapture(consent)
+        render()
+    }
+
+    private fun startCapture(consent: Intent) {
+        try {
+            val p = getSystemService(MediaProjectionManager::class.java)
+                .getMediaProjection(Activity.RESULT_OK, consent) ?: return
+            projection = p
+            // Android 14 requires the callback before the virtual display is created.
+            p.registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
+            stabilizer.reset()
+            ocr = OfferOcrProcessor(
+                context = this,
+                crop = session::crop,
+                overlayRect = { hud?.bounds },
+                wantsAnotherRead = { stabilizer.wantsAnotherRead },
+                onText = ::onScreenText,
+                onBlocked = { blocked ->
+                    capture = if (blocked) CaptureState.BLOCKED else CaptureState.READY
+                    render()
+                },
+            ).also { it.start(p) }
+            capture = CaptureState.READY
+        } catch (e: RuntimeException) { // consent expired or was refused by the system
+            releaseCapture()
+            capture = CaptureState.STOPPED
+        }
+    }
+
+    private val projectionCallback = object : MediaProjection.Callback() {
+        override fun onStop() {
+            // Stopped from the status bar chip, the lock screen, or by another capturing app.
+            releaseCapture()
+            capture = CaptureState.STOPPED
+            if (isRunning) {
+                enterForeground(withProjection = false)
+                render()
+            }
+        }
+    }
+
+    private fun releaseCapture() {
+        ocr?.release()
+        ocr = null
+        projection?.let {
+            projection = null
+            it.unregisterCallback(projectionCallback)
+            it.stop()
+        }
+    }
+
+    private fun onUberStatus(status: UberStatus) {
+        if (!isRunning) return
+        val changed = uberStatus.value != status
+        liveStatus.value = status
+        // Without usage access there is no way to tell, so keep reading.
+        val pause = status == UberStatus.STANDBY
+        ocr?.paused = pause
+        if (capture == CaptureState.READY && pause) capture = CaptureState.PAUSED
+        else if (capture == CaptureState.PAUSED && !pause) capture = CaptureState.READY
+        if (changed) render()
+    }
+
+    // ---- Offers ----
+
+    private fun onScreenText(text: String) {
+        if (!isRunning) return
+        val offer = OfferParser.parse(text)
+        val now = System.currentTimeMillis()
+        when (stabilizer.feed(offer, now)) {
+            OfferStabilizer.Event.NEW -> onNewOffer(offer, now)
+            OfferStabilizer.Event.UPDATE -> onBetterReading(offer)
+            OfferStabilizer.Event.NONE -> Unit
+        }
+    }
+
+    private fun evaluate(offer: ParsedOffer): OfferEvaluation? {
+        val hours = clock.hoursLeft(System.currentTimeMillis(), session.finishMinute)
+        val demand = snapshot?.let { DemandLevelInput(it.level, it.floorMultiplier) } ?: DemandLevelInput.UNKNOWN
+        return engine?.evaluate(
+            offer, demand, location.last, session.anchor, session.deadhead, ZoneAndDestinationEngine.isCloserMode(hours),
+        )
+    }
+
+    private fun dropoffKey(offer: ParsedOffer) =
+        zones.zoneForText(offer.dropoffArea)?.key ?: AreaNames.key(offer.dropoffArea)
+
+    private fun onNewOffer(offer: ParsedOffer, now: Long) {
+        val evaluation = evaluate(offer) ?: return
+        val here = location.last
+        val origin = zones.zoneAt(here)?.key
+        val waited = (now - waitStartMs) / 60_000.0
+        val entry = LiveOffer(offer, evaluation, dropoffKey(offer), now)
+        val row = OfferEntity(
+            timestampMs = now, fare = offer.fare, pickupMiles = offer.pickupMiles, pickupMinutes = offer.pickupMinutes,
+            tripMiles = offer.tripMiles, tripMinutes = offer.tripMinutes,
+            originZone = origin, dropoffZone = entry.dropoffZone,
+            idleZone = waitZone, idleMinutes = waited.takeIf { it in 0.0..MAX_WAIT_MINUTES },
+            verdict = evaluation.verdict.name, source = TelemetryRepository.SOURCE_OCR,
+        )
+        live = entry
+        hud?.showOffer(evaluation, session.deadhead)
+        hud?.vibrate(evaluation.haptic)
+        if (now >= waitStartMs) {
+            waitStartMs = now
+            waitZone = origin
+        }
+        scope.launch {
+            write {
+                entry.rowId = repository.insertOffer(row)
+                repository.addOnline(now, offers = 1)
+                repository.learnArea(offer.pickupArea, offer.pickupMiles, here)
+                repository.rememberDropoffArea(offer.dropoffArea)
+            }
+            refresh()
+        }
+    }
+
+    private fun onBetterReading(offer: ParsedOffer) {
+        val entry = live ?: return onNewOffer(offer, System.currentTimeMillis())
+        val evaluation = evaluate(offer) ?: return
+        val verdictChanged = evaluation.verdict != entry.evaluation.verdict
+        entry.offer = offer
+        entry.evaluation = evaluation
+        entry.dropoffZone = dropoffKey(offer)
+        hud?.showOffer(evaluation, session.deadhead)
+        if (verdictChanged) hud?.vibrate(evaluation.haptic)
+        scope.launch {
+            write { entry.rowId?.let { repository.replaceReading(it, offer, entry.dropoffZone, evaluation.verdict) } }
+            refresh()
+        }
+    }
+
+    // ---- HUD actions ----
+
+    override fun onDeadhead() {
+        session.deadhead = when {
+            session.deadhead < 1.25 -> 1.5
+            session.deadhead < 1.75 -> 2.0
+            else -> 1.0
+        }
+        val entry = live ?: return
+        val evaluation = evaluate(entry.offer) ?: return
+        entry.evaluation = evaluation
+        hud?.showOffer(evaluation, session.deadhead)
+        scope.launch {
+            write { entry.rowId?.let { repository.updateVerdict(it, evaluation.verdict) } }
+            refresh()
+        }
+    }
+
+    override fun onLog() {
+        val now = System.currentTimeMillis()
+        val entry = live?.takeIf { now - it.seenAtMs < LOGGABLE_MS && it.offer.fare != null }
+        if (entry == null) {
+            toast("No recent offer to log. Enter it by hand.")
+            return onManual()
+        }
+        scope.launch {
+            val logged = write { entry.rowId?.let { repository.accept(it, now) } }
+            if (logged == null) return@launch toast("That trip is already logged.")
+            // Assume the trip takes as long as the card said; the next wait starts at the drop-off.
+            waitStartMs = now + ((entry.offer.totalMinutes ?: 0.0) * 60_000).toLong()
+            waitZone = entry.dropoffZone
+            idleSinceMs = waitStartMs
+            live = null
+            hud?.hideOffer()
+            toast("Logged")
+            refresh()
+        }
+    }
+
+    override fun onUndo() {
+        scope.launch {
+            val now = System.currentTimeMillis()
+            val undone = write { repository.undoLast(now) }
+            if (undone == null) return@launch toast("Nothing to undo today.")
+            waitStartMs = min(waitStartMs, now)
+            idleSinceMs = min(idleSinceMs, now)
+            waitZone = zones.zoneAt(location.last)?.key
+            toast("Removed the last trip")
+            refresh()
+        }
+    }
+
+    override fun onTip(amount: Double) {
+        scope.launch {
+            val added = write { repository.addTip(amount, System.currentTimeMillis()) }
+            toast(if (added) "Added $${amount.roundToInt()} tip" else "Log a trip first.")
+            refresh()
+        }
+    }
+
+    override fun onManual() = open(MainActivity.ACTION_CALCULATOR)
+    override fun onEditDestination() = open(MainActivity.ACTION_DESTINATION)
+    override fun onRearm() = open(MainActivity.ACTION_REARM)
+
+    override fun onUsageAccess() {
+        startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    override fun onMoved(x: Int, y: Int) {
+        session.hudX = x
+        session.hudY = y
+    }
+
+    private fun open(action: String) = startActivity(
+        Intent(this, MainActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+
+    // ---- State ----
+
+    private suspend fun <T> write(block: suspend () -> T): T =
+        withContext(NonCancellable + Dispatchers.IO) { database.withLock { block() } }
+
+    private suspend fun refresh() {
+        val config = session.config
+        val fresh = withContext(Dispatchers.Default) {
+            val t = repository.load(System.currentTimeMillis())
+            t to ZoneAndDestinationEngine(t.zones, t.samples)
+        }
+        telemetry = fresh.first
+        zones = fresh.second
+        engine = CheatCodeEngine(zones, config)
+        render()
+    }
+
+    private fun render() {
+        val now = System.currentTimeMillis()
+        val hours = clock.hoursLeft(now, session.finishMinute)
+        val s = estimator.estimate(
+            nowMs = now, samples = telemetry.samples, buckets = telemetry.buckets, config = session.config,
+            earnedToday = telemetry.earnedToday, onlineMinutesToday = telemetry.onlineMinutesToday,
+            onlineMinutesInWindow = min(45L, (now - onlineSinceMs) / 60_000).toInt(), hoursLeft = hours,
+        )
+        snapshot = s
+        val anchor = session.anchor
+        val finish = session.finishMinute?.let(ShiftClock::formatTime)
+        val coach = engine?.coach((now - idleSinceMs) / 60_000.0, location.last)?.text.orEmpty()
+        hud?.render(
+            HudState(
+                pro = pro,
+                uber = uberStatus.value,
+                capture = capture,
+                demand = s,
+                bestZone = zones.best?.let { "Best: ${it.zone.label} ($${it.expectedHourly.roundToInt()}/hr)" } ?: "Best: LEARNING ZONES",
+                anchor = if (anchor == null && finish == null) "→ Set destination"
+                else "→ ${anchor?.label ?: "Finish"} (${finish ?: "set time"})",
+                coach = if (pro && ZoneAndDestinationEngine.isCloserMode(hours)) listOf("CLOSER MODE", coach).filter { it.isNotEmpty() }.joinToString(" · ")
+                else coach,
+                dodged = telemetry.dodgedToday,
+            ),
+        )
+    }
+
+    // ---- Notification ----
+
+    private fun enterForeground(withProjection: Boolean) {
+        val n = notification()
+        if (Build.VERSION.SDK_INT < 29) {
+            startForeground(NOTIFICATION_ID, n)
+            return
+        }
+        val base = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        val projectionType = if (withProjection) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0
+        val locationType = if (pro && location.permitted) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+        try {
+            startForeground(NOTIFICATION_ID, n, base or projectionType or locationType)
+        } catch (e: SecurityException) {
+            // Location can be refused when its permission was only granted "once". Carry on without it.
+            startForeground(NOTIFICATION_ID, n, base or projectionType)
+        }
+    }
+
+    private fun notification(): Notification {
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, getString(R.string.channel_name), NotificationManager.IMPORTANCE_LOW),
+        )
+        val openApp = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+        )
+        val offline = PendingIntent.getService(this, 1, stopIntent(this), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(getString(R.string.notification_title))
+            .setContentText(getString(if (pro) R.string.notification_text_pro else R.string.notification_text_free))
+            .setContentIntent(openApp)
+            .setOngoing(true)
+            .addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(this, R.drawable.ic_notification), getString(R.string.go_offline), offline,
+                ).build(),
+            )
+            .build()
+    }
+
+    companion object {
+        private const val ACTION_START = "com.ubertracker.drivers.START"
+        private const val ACTION_STOP = "com.ubertracker.drivers.STOP"
+        private const val EXTRA_RESULT_CODE = "result_code"
+        private const val EXTRA_CONSENT = "consent"
+        private const val CHANNEL = "online"
+        private const val NOTIFICATION_ID = 7
+        private const val TICK_MS = 10_000L
+        private const val TICKS_PER_MINUTE = 6
+        private const val LOGGABLE_MS = 10 * 60_000L
+        private const val MAX_WAIT_MINUTES = 120.0
+
+        private val liveRunning = MutableStateFlow(false)
+        private val liveStatus = MutableStateFlow<UberStatus?>(null)
+
+        /** Observed by the main screen. */
+        val running: StateFlow<Boolean> get() = liveRunning
+        val uberStatus: StateFlow<UberStatus?> get() = liveStatus
+
+        var isRunning: Boolean
+            get() = liveRunning.value
+            private set(value) {
+                liveRunning.value = value
+                if (!value) liveStatus.value = null
+            }
+
+        /** [consent] is the one-time result of the screen capture dialog; null means goal strip only. */
+        fun startIntent(context: Context, consent: Intent?): Intent =
+            Intent(context, CaptureOverlayService::class.java).setAction(ACTION_START)
+                .putExtra(EXTRA_RESULT_CODE, if (consent != null) Activity.RESULT_OK else Activity.RESULT_CANCELED)
+                .putExtra(EXTRA_CONSENT, consent)
+
+        fun stopIntent(context: Context): Intent =
+            Intent(context, CaptureOverlayService::class.java).setAction(ACTION_STOP)
+    }
+}

@@ -1,0 +1,176 @@
+package com.ubertracker.drivers
+
+import com.ubertracker.drivers.engine.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+class EngineTest {
+    private val utc = ZoneId.of("UTC")
+    private val now = LocalDateTime.of(2026, 12, 23, 18, 30).atZone(utc).toInstant().toEpochMilli()
+    private val config = DriverConfig(dailyGoal = 200.0, minHourly = 20.0, minPerMile = 1.0, costPerMile = 0.30)
+
+    private val downtown = Zone("downtown", "Downtown", GeoPoint(30.27, -97.74), custom = true, keywords = listOf("Congress"))
+    private val suburb = Zone("suburb", "Suburb", GeoPoint(30.52, -97.90), custom = true, keywords = listOf("Ranch Rd"))
+    private val home = DestinationAnchor("Home", GeoPoint(30.27, -97.74))
+
+    private fun samples(zone: String, n: Int, fare: Double, minutes: Double, wait: Double, at: Long = now - 86_400_000L) =
+        List(n) { OfferSample(at - it * 60_000L, fare, minutes / 3, minutes, zone, zone, zone, wait, accepted = false) }
+
+    private val history = samples("downtown", 12, 12.0, 20.0, 4.0) + samples("suburb", 12, 9.0, 20.0, 25.0)
+
+    private fun offer(fare: Double?, miles: Double, minutes: Double, drop: String? = null) =
+        ParsedOffer(fare, 1.0, 4.0, miles - 1, minutes - 4, null, drop, true)
+
+    private fun engine(zones: List<Zone> = listOf(downtown, suburb), s: List<OfferSample> = history) =
+        CheatCodeEngine(ZoneAndDestinationEngine(zones, s), config)
+
+    private fun CheatCodeEngine.judge(o: ParsedOffer, from: GeoPoint? = null, closer: Boolean = false, deadhead: Double = 1.0) =
+        evaluate(o, DemandLevelInput.UNKNOWN, from, home, deadhead, closer)
+
+    @Test fun netMathIsExact() {
+        val e = engine().judge(offer(15.0, 10.0, 30.0))
+        assertEquals(12.0, e.netProfit!!, 1e-9)   // 15 - 10 * 0.30
+        assertEquals(24.0, e.netHourly!!, 1e-9)   // 12 in half an hour
+        assertEquals(1.5, e.grossPerMile!!, 1e-9)
+        assertEquals(Verdict.ACCEPT, e.verdict)
+        assertEquals(HapticSignature.DOUBLE_CRISP, e.haptic)
+    }
+
+    @Test fun lowOffersAreDeclined() {
+        val e = engine().judge(offer(5.0, 10.0, 30.0))
+        assertEquals(Verdict.DECLINE, e.verdict)
+        assertEquals(HapticSignature.SINGLE_HEAVY, e.haptic)
+    }
+
+    @Test fun unreadableOfferNeedsAHuman() {
+        val e = engine().judge(offer(null, 10.0, 30.0))
+        assertEquals(Verdict.CHECK, e.verdict)
+        assertEquals(HapticSignature.SOFT_TAP, e.haptic)
+    }
+
+    @Test fun deadheadChipLowersTheResult() {
+        val e = engine().judge(offer(15.0, 10.0, 30.0), deadhead = 2.0)
+        assertEquals(9.0, e.extraMiles, 1e-9)
+        assertEquals(26.0, e.extraMinutes, 1e-9)
+        assertEquals(Verdict.DECLINE, e.verdict)
+    }
+
+    @Test fun trapRideAddsTheTripBack() {
+        val e = engine().judge(offer(16.0, 10.0, 30.0, "1200 Ranch Rd, Leander"))
+        assertEquals(DropoffTag.DEAD, e.dropoffTag)
+        assertTrue(e.extraMinutes > 30)
+        assertEquals(Verdict.DECLINE, e.verdict)
+        assertEquals(HapticSignature.DOUBLE_HEAVY, e.haptic)
+    }
+
+    @Test fun dropoffsWithoutEnoughHistoryAreUnknown() {
+        val few = engine(s = samples("suburb", 3, 9.0, 20.0, 25.0))
+        val e = few.judge(offer(16.0, 10.0, 30.0, "1200 Ranch Rd, Leander"))
+        assertEquals(DropoffTag.UNKNOWN, e.dropoffTag)
+        assertEquals(0.0, e.extraMinutes, 0.0)
+    }
+
+    @Test fun closerModeFavorsHomeAndPenalizesAway() {
+        val borderline = offer(11.5, 10.0, 30.0, "Congress Ave, Austin") // 17/hr net, below the 20 floor
+        val far = GeoPoint(30.40, -97.74)
+        assertEquals(Verdict.DECLINE, engine().judge(borderline, far).verdict)
+        val closer = engine().judge(borderline, far, closer = true)
+        assertEquals(Verdict.ACCEPT, closer.verdict)
+        assertEquals(RouteTag.TOWARD_HOME, closer.route)
+        assertEquals(HapticSignature.TRIPLE_CRISP, closer.haptic)
+
+        val noHistory = engine(s = emptyList())
+        val away = noHistory.judge(offer(16.0, 10.0, 30.0, "Ranch Rd"), downtown.center, closer = true)
+        assertEquals(RouteTag.AWAY, away.route)
+        assertEquals(Verdict.DECLINE, away.verdict)
+    }
+
+    @Test fun closerModeIsTheLastHour() {
+        assertTrue(ZoneAndDestinationEngine.isCloserMode(0.9))
+        assertFalse(ZoneAndDestinationEngine.isCloserMode(1.1))
+        assertFalse(ZoneAndDestinationEngine.isCloserMode(null))
+    }
+
+    @Test fun zonesNeedRealSamples() {
+        assertNull(ZoneAndDestinationEngine(listOf(downtown), emptyList()).best)
+        val best = ZoneAndDestinationEngine(listOf(downtown, suburb), history).best!!
+        assertEquals("Downtown", best.zone.label)
+        assertEquals(30.0, best.expectedHourly, 1e-9) // $12 over 20 min ride + 4 min wait
+    }
+
+    @Test fun coachMovesOnlyWhenItPays() {
+        assertEquals(CoachAdvice.None, engine().coach(4.0, suburb.center))
+        assertEquals(CoachAdvice.Learning, engine(s = emptyList()).coach(6.0, suburb.center))
+        assertEquals(CoachAdvice.Hold, engine().coach(6.0, downtown.center))
+        // Far away: the drive eats the gain.
+        assertEquals(CoachAdvice.Hold, engine().coach(6.0, suburb.center))
+        // Same rates, short drive.
+        val near = suburb.copy(center = GeoPoint(30.30, -97.76))
+        val zones = listOf(downtown, near)
+        assertTrue(CheatCodeEngine(ZoneAndDestinationEngine(zones, history), config).coach(6.0, GeoPoint(30.31, -97.77)) is CoachAdvice.Shift)
+    }
+
+    @Test fun areaNamesAreStable() {
+        assertEquals("austin", AreaNames.key("Main St & 1st Ave, Austin"))
+        assertEquals("78704", AreaNames.key("12345 S Lamar, Austin, TX 78704"))
+        assertEquals("austin", AreaNames.key("12345 S Lamar, Austin, TX"))
+        assertNull(AreaNames.key(""))
+    }
+
+    private fun buckets(offersPerHour: Int) = List(6) { HourBucket(now / 86_400_000L - 7L * (it + 1), 18, 3, 60, offersPerHour) }
+    private fun recent(n: Int) = List(n) { OfferSample(now - it * 60_000L, 10.0, 4.0, 15.0, null, null, null, null, false) }
+
+    @Test fun demandComparesWithTheDriversOwnBaseline() {
+        val d = DemandPaceEstimator(utc)
+        assertEquals(DemandLevel.BUSY, d.classify(now, recent(8), buckets(6), 45))
+        assertEquals(DemandLevel.NORMAL, d.classify(now, recent(5), buckets(6), 45))
+        assertEquals(DemandLevel.SLOW, d.classify(now, recent(1), buckets(6), 45))
+        assertEquals(DemandLevel.UNKNOWN, d.classify(now, recent(8), emptyList(), 45))
+        assertEquals(DemandLevel.UNKNOWN, d.classify(now, recent(8), buckets(6), 5))
+    }
+
+    @Test fun goalPaceAndForecast() {
+        val d = DemandPaceEstimator(utc)
+        val s = d.estimate(now, emptyList(), emptyList(), config, 142.0, 240, 45, 2.32)
+        assertEquals("$58 left of $200 · 71%", HudText.goal(s))
+        assertEquals("Need $25/hr", HudText.pace(s))
+        assertNotNull(s.forecast)
+        assertTrue(s.forecast!!.start > 142.0)
+        val fresh = d.estimate(now, emptyList(), emptyList(), config, 0.0, 5, 5, null)
+        assertNull(fresh.forecast)
+        assertEquals("Est. Today: learning", HudText.forecast(fresh))
+        assertEquals("Set finish time", HudText.pace(fresh))
+        val late = d.estimate(now, emptyList(), emptyList(), config, 90.0, 300, 45, 0.0)
+        assertEquals("Finish time passed", HudText.pace(late))
+        assertEquals("Est. Today: $90–$90", HudText.forecast(late))
+    }
+
+    @Test fun dodgedCountsOnlySkippedBadOffers() {
+        assertEquals(1, DodgeCounter.count(listOf(Verdict.DECLINE to false, Verdict.DECLINE to true, Verdict.ACCEPT to false)))
+    }
+
+    @Test fun ocrLinesAreReadInOrder() {
+        val text = LineAssembler.assemble(
+            listOf(
+                TextLine("(12.4 mi) trip", 300, 202, 230), TextLine("$12.45", 10, 100, 160),
+                TextLine("23 mins", 10, 200, 232), TextLine("Airport Blvd", 10, 260, 290),
+            ),
+        )
+        assertEquals("$12.45\n23 mins (12.4 mi) trip\nAirport Blvd", text)
+    }
+
+    @Test fun framesAreDeduplicated() {
+        val f = FrameDeduper()
+        assertTrue(f.isNew(IntArray(16) { 100 }))
+        assertFalse(f.isNew(IntArray(16) { 102 }))
+        assertTrue(f.isNew(IntArray(16) { if (it == 3) 140 else 100 }))
+        assertTrue(FrameDeduper.isBlank(IntArray(4)))
+        assertFalse(FrameDeduper.isBlank(intArrayOf(0, 0, 90, 0)))
+    }
+}

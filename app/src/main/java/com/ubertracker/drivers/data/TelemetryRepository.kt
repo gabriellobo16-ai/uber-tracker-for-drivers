@@ -1,0 +1,186 @@
+package com.ubertracker.drivers.data
+
+import android.content.Context
+import com.ubertracker.drivers.engine.AreaNames
+import com.ubertracker.drivers.engine.DodgeCounter
+import com.ubertracker.drivers.engine.GeoPoint
+import com.ubertracker.drivers.engine.HourBucket
+import com.ubertracker.drivers.engine.OfferSample
+import com.ubertracker.drivers.engine.ParsedOffer
+import com.ubertracker.drivers.engine.ShiftClock
+import com.ubertracker.drivers.engine.Verdict
+import com.ubertracker.drivers.engine.Zone
+import java.time.Instant
+import java.time.ZoneId
+
+/** Everything the engines need, read from the local database in one go. */
+data class Telemetry(
+    val samples: List<OfferSample> = emptyList(),
+    val zones: List<Zone> = emptyList(),
+    val buckets: List<HourBucket> = emptyList(),
+    val earnedToday: Double = 0.0,
+    val tripsToday: Int = 0,
+    val dodgedToday: Int = 0,
+    val onlineMinutesToday: Int = 0,
+)
+
+class TelemetryRepository(context: Context) {
+    private val db = AppDatabase.get(context)
+    private val clock = ShiftClock()
+
+    suspend fun load(nowMs: Long): Telemetry {
+        val sinceMs = nowMs - HISTORY_MS
+        val rows = db.offers().since(sinceMs)
+        val dayStart = clock.dayStartMs(nowMs)
+        val acceptedToday = rows.filter { it.accepted && (it.acceptedAtMs ?: it.timestampMs) >= dayStart }
+        val buckets = db.buckets().since(sinceMs / DAY_MS).map {
+            HourBucket(it.epochDay, it.hour, it.dayOfWeek, it.onlineMinutes, it.offers)
+        }
+        val start = Instant.ofEpochMilli(dayStart).atZone(ZoneId.systemDefault())
+        val startDay = start.toLocalDate().toEpochDay()
+        return Telemetry(
+            samples = rows.mapNotNull { it.toSample() },
+            zones = db.zones().all().map { it.toZone() },
+            buckets = buckets,
+            earnedToday = acceptedToday.sumOf { (it.fare ?: 0.0) + it.tip },
+            tripsToday = acceptedToday.size,
+            dodgedToday = DodgeCounter.count(
+                rows.filter { it.timestampMs >= dayStart && it.source == SOURCE_OCR }
+                    .map { verdictOf(it.verdict) to it.accepted },
+            ),
+            onlineMinutesToday = buckets
+                .filter { it.epochDay > startDay || (it.epochDay == startDay && it.hour >= start.hour) }
+                .sumOf { it.onlineMinutes },
+        )
+    }
+
+    suspend fun insertOffer(offer: OfferEntity): Long = db.offers().insert(offer)
+
+    /** A better OCR reading of an offer that is already stored. */
+    suspend fun replaceReading(id: Long, offer: ParsedOffer, dropoffZone: String?, verdict: Verdict) {
+        val row = db.offers().byId(id) ?: return
+        db.offers().update(
+            row.copy(
+                fare = offer.fare, pickupMiles = offer.pickupMiles, pickupMinutes = offer.pickupMinutes,
+                tripMiles = offer.tripMiles, tripMinutes = offer.tripMinutes,
+                dropoffZone = dropoffZone, verdict = verdict.name,
+            ),
+        )
+    }
+
+    suspend fun updateVerdict(id: Long, verdict: Verdict) {
+        db.offers().byId(id)?.let { db.offers().update(it.copy(verdict = verdict.name)) }
+    }
+
+    suspend fun accept(id: Long, nowMs: Long): OfferEntity? {
+        val row = db.offers().byId(id) ?: return null
+        if (row.accepted || row.fare == null) return null
+        return row.copy(accepted = true, acceptedAtMs = nowMs).also { db.offers().update(it) }
+    }
+
+    /** Un-logs the latest trip today. OCR offers stay as telemetry; manual entries are removed. */
+    suspend fun undoLast(nowMs: Long): OfferEntity? {
+        val row = db.offers().lastAccepted(clock.dayStartMs(nowMs)) ?: return null
+        if (row.source == SOURCE_MANUAL) db.offers().delete(row.id)
+        else db.offers().update(row.copy(accepted = false, acceptedAtMs = null, tip = 0.0))
+        return row
+    }
+
+    suspend fun addTip(amount: Double, nowMs: Long): Boolean {
+        val row = db.offers().lastAccepted(clock.dayStartMs(nowMs)) ?: return false
+        db.offers().update(row.copy(tip = row.tip + amount))
+        return true
+    }
+
+    suspend fun logManualTrip(fare: Double, miles: Double, minutes: Double, nowMs: Long) {
+        db.offers().insert(
+            OfferEntity(
+                timestampMs = nowMs, fare = fare, pickupMiles = 0.0, pickupMinutes = 0.0,
+                tripMiles = miles, tripMinutes = minutes, originZone = null, dropoffZone = null,
+                idleZone = null, idleMinutes = null, verdict = Verdict.CHECK.name,
+                accepted = true, acceptedAtMs = nowMs, source = SOURCE_MANUAL,
+            ),
+        )
+    }
+
+    suspend fun addOnline(nowMs: Long, minutes: Int = 0, offers: Int = 0) {
+        val t = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault())
+        val day = t.toLocalDate().toEpochDay()
+        db.buckets().insertIfMissing(HourBucketEntity(day, t.hour, t.dayOfWeek.value))
+        db.buckets().add(day, t.hour, minutes, offers)
+    }
+
+    /**
+     * Learns where a named area is. The pickup of a nearby offer is close to the driver, so the
+     * running average of those positions settles on the part of the area this driver works.
+     */
+    suspend fun learnArea(area: String?, pickupMiles: Double?, location: GeoPoint?) {
+        val key = AreaNames.key(area) ?: return
+        if (location == null || pickupMiles == null || pickupMiles > MAX_LEARN_MILES) return
+        val old = db.zones().byKey(key)
+        if (old?.custom == true) return
+        val n = old?.samples ?: 0
+        val weight = n.coerceAtMost(200)
+        db.zones().upsert(
+            ZoneEntity(
+                key = key,
+                label = AreaNames.label(area) ?: key,
+                lat = ((old?.lat ?: 0.0) * weight + location.lat) / (weight + 1),
+                lon = ((old?.lon ?: 0.0) * weight + location.lon) / (weight + 1),
+                samples = n + 1,
+            ),
+        )
+    }
+
+    /** Makes sure a drop-off area exists by name so waits there can be measured, even with no location yet. */
+    suspend fun rememberDropoffArea(area: String?) {
+        val key = AreaNames.key(area) ?: return
+        if (db.zones().byKey(key) == null) {
+            db.zones().upsert(ZoneEntity(key, AreaNames.label(area) ?: key, null, null))
+        }
+    }
+
+    suspend fun addCustomZone(label: String, keywords: List<String>, location: GeoPoint) {
+        val key = "custom:" + label.lowercase().trim()
+        db.zones().upsert(
+            ZoneEntity(key, label.trim(), location.lat, location.lon, keywords.joinToString(","), custom = true),
+        )
+    }
+
+    suspend fun zones(): List<ZoneEntity> = db.zones().all()
+
+    /** Imported zones never overwrite one the driver already has. Returns how many were added. */
+    suspend fun importZones(zones: List<ZoneEntity>): Int {
+        val existing = db.zones().all().filter { it.lat != null }.map { it.key }.toSet()
+        val fresh = zones.filter { it.key !in existing }
+        db.zones().upsertAll(fresh)
+        return fresh.size
+    }
+
+    suspend fun allOffers(): List<OfferEntity> = db.offers().all()
+
+    companion object {
+        const val SOURCE_OCR = "OCR"
+        const val SOURCE_MANUAL = "MANUAL"
+        private const val DAY_MS = 24 * 60 * 60_000L
+        private const val HISTORY_MS = 120 * DAY_MS
+        private const val MAX_LEARN_MILES = 2.0
+
+        private fun verdictOf(name: String) = runCatching { Verdict.valueOf(name) }.getOrDefault(Verdict.CHECK)
+
+        fun OfferEntity.toSample(): OfferSample? {
+            val f = fare ?: return null
+            val miles = (pickupMiles ?: return null) + (tripMiles ?: return null)
+            val minutes = (pickupMinutes ?: return null) + (tripMinutes ?: return null)
+            if (minutes <= 0) return null
+            return OfferSample(timestampMs, f, miles, minutes, originZone, dropoffZone, idleZone, idleMinutes, accepted, tip)
+        }
+
+        fun ZoneEntity.toZone() = Zone(
+            key, label,
+            if (lat != null && lon != null) GeoPoint(lat, lon) else null,
+            keywords.split(',').map { it.trim() }.filter { it.isNotEmpty() },
+            custom, samples,
+        )
+    }
+}
