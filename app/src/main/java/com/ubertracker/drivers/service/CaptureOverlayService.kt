@@ -281,7 +281,9 @@ class CaptureOverlayService : Service(), HudActions {
         if (!isRunning) return
         val offer = OfferParser.parse(text)
         val now = System.currentTimeMillis()
-        when (stabilizer.feed(offer, now)) {
+        val event = stabilizer.feed(offer, now)
+        android.util.Log.i("UICHK", "event $event")
+        when (event) {
             OfferStabilizer.Event.NEW -> onNewOffer(offer, now)
             OfferStabilizer.Event.UPDATE -> onBetterReading(offer)
             OfferStabilizer.Event.NONE -> Unit

@@ -166,7 +166,10 @@ class OverlayHudBinder(
         text(R.id.hud_forecast).text = HudText.forecast(s.demand)
         text(R.id.hud_best_zone).text = s.bestZone
         text(R.id.hud_anchor).text = s.anchor
-        text(R.id.hud_coach).text = s.coach
+        text(R.id.hud_coach).apply {
+            text = s.coach.ifEmpty { "Coach: watching" }
+            setTextColor(context.getColor(if (s.coach.isEmpty()) R.color.text_secondary else R.color.neon_green))
+        }
         text(R.id.hud_dodged).text = String.format(Locale.US, "Dodged: %d", s.dodged)
         showDetails()
 
@@ -231,6 +234,7 @@ class OverlayHudBinder(
         text(R.id.hud_app_status).isClickable = false
         view(R.id.hud_best_zone).setOnClickListener { actions.onEditDestination() }
         view(R.id.hud_anchor).setOnClickListener { actions.onEditDestination() }
+        view(R.id.hud_pace).setOnClickListener { actions.onEditDestination() }
         view(R.id.chip_deadhead).setOnClickListener { actions.onDeadhead() }
         view(R.id.action_log).setOnClickListener { actions.onLog() }
         view(R.id.action_undo).setOnClickListener { actions.onUndo() }

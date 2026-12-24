@@ -172,9 +172,12 @@ class OfferOcrProcessor(
             return
         }
         busy = true
+        val t0 = System.currentTimeMillis()
+        android.util.Log.i("UICHK", "ocr start ${cropped.width}x${cropped.height}")
         recognizer.process(InputImage.fromBitmap(cropped, 0))
             .addOnSuccessListener { text ->
                 lastText = inReadingOrder(text)
+                android.util.Log.i("UICHK", "ocr ${System.currentTimeMillis() - t0}ms paused=$paused: ${lastText.replace('\n', '|').take(200)}")
                 if (!released && !paused) onText(lastText)
             }
             .addOnCompleteListener {

@@ -68,7 +68,7 @@
         <androidx.constraintlayout.helper.widget.Flow
             android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginTop="8dp"
             app:constraint_referenced_ids="chip_deadhead,tag_drop,tag_route"
-            app:flow_firstHorizontalStyle="packed" app:flow_horizontalBias="0" app:flow_horizontalGap="6dp"
+            app:flow_firstHorizontalBias="0" app:flow_firstHorizontalStyle="packed" app:flow_lastHorizontalBias="0" app:flow_lastHorizontalStyle="packed" app:flow_horizontalBias="0" app:flow_horizontalGap="6dp"
             app:flow_horizontalStyle="packed" app:flow_verticalGap="6dp" app:flow_wrapMode="chain"
             app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toBottomOf="@id/verdict_reason" />
     </androidx.constraintlayout.widget.ConstraintLayout>

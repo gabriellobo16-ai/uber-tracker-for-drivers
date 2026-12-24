@@ -35,22 +35,27 @@ tap("I'm Online","I&apos;m Online"); tap("AGREE","Agree"); tap("CONTINUE WITHOUT
 time.sleep(2); shot("02_consent")
 tap("Start now","Start","Share screen","Start recording","START NOW"); time.sleep(4)
 print("HUD phone",hud()); shot("03_phone_online")
-print(sh(cal)); time.sleep(7); shot("04_phone_offer"); print("HUD offer",hud())
-# drag over bright area, starting on a button
-f=hud(); 
-if f:
-    a=list(map(int,re.findall(r'\d+',f))); sh(f"shell input swipe {a[0]+200} {a[3]-60} {a[0]+200} {a[3]+700} 600"); time.sleep(1.5); shot("05_phone_dragged_bright"); print("HUD dragged",hud())
-    sh(f"shell input swipe 500 {int(re.findall(r'\d+',hud())[1])+60} 3000 5000 600"); time.sleep(1); print("HUD clamped",hud())
-sh("shell wm density 420"); sh("shell wm size 2176x1812"); time.sleep(6); print("HUD fold",hud()); print(sh(cal)); time.sleep(6); shot("06_fold_offer"); print("HUD fold offer",hud())
-sh("shell input keyevent BACK"); print(sh(main)); time.sleep(4); shot("07_fold_main")
-sh("shell wm size 1812x2176"); time.sleep(5); shot("08_fold_portrait_main"); print("HUD fold portrait",hud())
-sh("shell wm size 840x2260"); sh("shell wm density 480"); time.sleep(6); print(sh(cal)); time.sleep(6); shot("09_cover_offer"); print("HUD cover",hud())
-sh("shell wm size 2400x1080"); sh("shell wm density 420"); time.sleep(5); print(sh(cal)); time.sleep(6); shot("10_sideways_offer"); print("HUD sideways",hud())
+print(sh(cal)); time.sleep(12); shot("04_phone_offer"); print("HUD offer",hud())
+f=list(map(int,re.findall(r"\d+",hud())))
+W=f[2]-f[0]
+def btn(n, dy=70): sh(f"shell input tap {f[0]+int(W*(0.05+0.235*(n+0.5)))} {f[3]-dy}"); time.sleep(1.5)
+btn(0); shot("05_logged"); f=list(map(int,re.findall(r"\d+",hud())))
+btn(2); f=list(map(int,re.findall(r"\d+",hud()))); shot("06_tips"); btn(2)
+sh(f"shell appops set {P} GET_USAGE_STATS allow"); time.sleep(5); shot("07_standby")
+sh("shell wm density 420"); sh("shell wm size 1812x2176"); time.sleep(6); sh("shell input keyevent BACK"); print(sh(main)); time.sleep(4)
+a=list(map(int,re.findall(r"\d+",hud()))); sh(f"shell input swipe {a[0]+300} {a[1]+40} {a[0]+300} 4000 600"); time.sleep(2); shot("08_fold_main_clear")
 sh("shell wm size reset"); sh("shell wm density reset"); time.sleep(5)
-sh("shell input keyevent BACK"); print(sh(main)); time.sleep(4); print("HUD back on phone",hud())
-print("service:",sh(f"shell dumpsys activity services {P} | grep -E 'isForeground|types='"))
-tap("I'm Offline","I&apos;m Offline"); time.sleep(2); print("HUD after offline",hud()); shot("11_offline")
-print("service after:",sh(f"shell dumpsys activity services {P} | grep -E 'ServiceRecord' | head -3"))
-print("offers:",sh(f"shell sqlite3 /data/data/{P}/databases/ubertracker.db 'select fare,pickupMiles,pickupMinutes,tripMiles,tripMinutes,dropoffZone,verdict from offers'"))
+tap("I'm Offline"); time.sleep(3); shot("09_offline")
+sh("root"); sh(f"pull /data/data/{P}/databases/ubertracker.db /tmp/u.db"); sh(f"pull /data/data/{P}/databases/ubertracker.db-wal /tmp/u.db-wal")
+import sqlite3
+try:
+    d=sqlite3.connect("/tmp/u.db"); print("offers:",d.execute("select fare,pickupMiles,pickupMinutes,tripMiles,tripMinutes,dropoffZone,verdict,accepted,tip,source from offers").fetchall()); print("zones:",d.execute("select key,label,lat,lon,samples from zones").fetchall()); print("buckets:",d.execute("select * from hour_buckets").fetchall())
+except Exception as e: print("db",e)
+for _ in range(9):
+    if "Check for Updates" in ui(): break
+    sh("shell input swipe 500 1900 500 700 300"); time.sleep(1)
+sh("shell input swipe 500 1500 500 1100 300"); time.sleep(1)
+tap("Check for Updates"); time.sleep(5); shot("10_update_dialog"); tap("UPDATE NOW","Update Now"); time.sleep(1); shot("11_downloading"); 
+for k in range(6): time.sleep(4); shot(f"12_after_{k}")
+print("UICHK:\n",sh("logcat -d -v time -s UICHK")[:9000])
 print("CRASHES:\n",sh("logcat -d -b crash")[:6000])
-print("WARN:\n",sh(f"logcat -d *:W | grep -iE 'ubertracker|mlkit|datatransport|MediaProjection' | tail -30")[:5000])

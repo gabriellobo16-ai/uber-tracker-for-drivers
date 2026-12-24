@@ -5,7 +5,7 @@
     <TextView style="@style/Body" android:layout_marginBottom="16dp" android:text="@string/disclaimer" />
     <LinearLayout style="@style/Card">
         <TextView android:id="@+id/status" style="@style/Body" android:layout_marginTop="0dp" android:textColor="@color/text_primary" android:textSize="16sp" />
-        <Button android:id="@+id/btn_online" style="@style/Action" android:minHeight="72dp" android:fontFamily="sans-serif-black"
+        <Button android:id="@+id/btn_online" style="@style/Action" android:background="@drawable/bg_button_solid" android:minHeight="72dp" android:fontFamily="sans-serif-black"
             android:text="@string/go_online" android:textColor="@color/ink" android:textSize="22sp" />
     </LinearLayout>
     <LinearLayout style="@style/Card">
