@@ -61,6 +61,8 @@ class OfferOcrProcessor(
     private var latest: Image? = null
     private var frame: Bitmap? = null
     private var blankFrames = 0
+    /** The last screen that was looked at in full, or null to look again. */
+    private var lastPrint: Long? = null
     @Volatile private var lastText = "" to ""
     private var lastReadMs = 0L
 
@@ -101,6 +103,7 @@ class OfferOcrProcessor(
             display?.surface = r.surface
             old?.close()
             deduper.reset()
+            lastPrint = null
         }
     }
 
@@ -160,6 +163,15 @@ class OfferOcrProcessor(
         }
         val whole = wholeScreen()
         val card = cropRect(crop(image.width > image.height), image.width, image.height)
+        // The HUD's moving water sends a new frame many times a second. When nothing outside the HUD
+        // has changed, stop here: copying and comparing the full screen would only use battery.
+        val print = runCatching { fingerprint(image, if (whole) null else card) }.getOrNull()
+        if (print != null && print == lastPrint) {
+            dropLatest()
+            repeatLastText()
+            return
+        }
+        lastPrint = null
         val cropped = try {
             cropFrame(image, if (whole) Rect(0, 0, image.width, image.height) else card)
         } finally {
@@ -174,6 +186,7 @@ class OfferOcrProcessor(
         }
         if (blankFrames >= BLANK_LIMIT) main.post { if (!released) onBlocked(false) }
         blankFrames = 0
+        lastPrint = print
         if (!deduper.isNew(luma)) {
             cropped.recycle()
             repeatLastText()
@@ -185,7 +198,7 @@ class OfferOcrProcessor(
             .addOnSuccessListener { text ->
                 val screen = inReadingOrder(text)
                 lastText = (if (whole) inReadingOrder(text, card) else screen) to screen
-                if (paused) handler?.post { deduper.reset() } // unread, so look at this screen again later
+                if (paused) handler?.post { deduper.reset(); lastPrint = null } // unread, so look at this screen again later
                 else if (!released) onText(lastText.first, lastText.second)
             }
             .addOnCompleteListener {
@@ -197,6 +210,26 @@ class OfferOcrProcessor(
     /** An unchanged screen reads the same, so confirm the earlier reading without running OCR again. */
     private fun repeatLastText() {
         if (lastText.second.isNotEmpty() && wantsAnotherRead()) main.post { if (!released) onText(lastText.first, lastText.second) }
+    }
+
+    /** A quick hash of points across the screen, leaving out the HUD. Any change to it means a full look. */
+    private fun fingerprint(image: Image, area: Rect?): Long {
+        val plane = image.planes[0]
+        val pixels = plane.buffer
+        val s = captureSize().scale
+        val hud = overlayRect()?.let {
+            Rect((it.left * s).toInt() - 2, (it.top * s).toInt() - 2, (it.right * s).toInt() + 2, (it.bottom * s).toInt() + 2)
+        }
+        var hash = (hud?.hashCode() ?: 0) * 31L + (area?.hashCode() ?: 0)
+        for (y in (area?.top ?: 0) until (area?.bottom ?: image.height) step PRINT_STEP) {
+            val row = y * plane.rowStride
+            val besideHud = hud != null && y >= hud.top && y < hud.bottom
+            for (x in (area?.left ?: 0) until (area?.right ?: image.width) step PRINT_STEP) {
+                if (besideHud && x >= hud!!.left && x < hud.right) continue
+                hash = hash * 1_000_003 + pixels.getInt(row + x * plane.pixelStride)
+            }
+        }
+        return hash
     }
 
     private fun cropFrame(image: Image, area: Rect): Bitmap {
@@ -258,6 +291,8 @@ class OfferOcrProcessor(
         private const val TICK_MS = 400L
         private const val MAX_SHORT_SIDE = 1080f
         private const val GRID = 48
+        /** Pixels between checked points; a digit on an offer card is several times this size. */
+        private const val PRINT_STEP = 6
         private const val BLANK_LIMIT = 6
 
         fun cropRect(c: CropFractions, width: Int, height: Int): Rect {
