@@ -157,17 +157,15 @@ object TrackFilter {
 }
 
 object HistoryText {
-    fun date(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String = format(ms, "EEEE, MMM d", zone)
+    fun date(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String = format(ms, "EEE, MMM d", zone)
     fun time(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String = format(ms, "h:mm a", zone)
     fun rideTime(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String = format(ms, "EEE, MMM d · h:mm a", zone)
     private fun format(ms: Long, pattern: String, zone: ZoneId) =
         java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.US).format(Instant.ofEpochMilli(ms).atZone(zone))
 
-    fun fare(r: RideRecord): String = when {
-        r.fare == null -> "Fare not read"
-        r.tip > 0 -> String.format(java.util.Locale.US, "$%.2f + $%.2f tip", r.fare, r.tip)
-        else -> String.format(java.util.Locale.US, "$%.2f", r.fare)
-    }
+    fun fare(r: RideRecord): String = r.fare?.let { String.format(java.util.Locale.US, "$%.2f", it) } ?: "Fare not read"
+
+    fun tip(r: RideRecord): String? = if (r.tip > 0) String.format(java.util.Locale.US, "+ $%.2f tip", r.tip) else null
 
     fun tripMiles(r: RideRecord): String =
         r.tripMiles?.let { String.format(java.util.Locale.US, "%.1f mi trip", it) } ?: "Miles not read"

@@ -140,7 +140,12 @@ class CaptureOverlayService : Service(), HudActions {
             }
         }
         // The main screen shows the same numbers, and the HUD would cover its buttons.
-        scope.launch { mainScreenOpen.collect { hud?.setVisible(!it) } }
+        scope.launch {
+            mainScreenOpen.collect {
+                hud?.setVisible(!it)
+                pauseOcrIfNeeded()
+            }
+        }
         scope.launch {
             shiftId = write { repository.startShift(now) }
             waitingPoints.forEach(::savePoint)
@@ -269,6 +274,7 @@ class CaptureOverlayService : Service(), HudActions {
                     render()
                 },
             ).also { it.start(p) }
+            pauseOcrIfNeeded()
             capture = CaptureState.READY
         } catch (e: RuntimeException) { // consent expired or was refused by the system
             releaseCapture()
@@ -304,16 +310,21 @@ class CaptureOverlayService : Service(), HudActions {
         liveStatus.value = status
         // Without usage access there is no way to tell, so keep reading.
         val pause = status == UberStatus.STANDBY
-        ocr?.paused = pause
+        pauseOcrIfNeeded()
         if (capture == CaptureState.READY && pause) capture = CaptureState.PAUSED
         else if (capture == CaptureState.PAUSED && !pause) capture = CaptureState.READY
         if (changed) render()
     }
 
+    /** Ride History lists real offers, so the app must never read its own main screen. */
+    private fun pauseOcrIfNeeded() {
+        ocr?.paused = uberStatus.value == UberStatus.STANDBY || mainScreenOpen.value
+    }
+
     // ---- Offers ----
 
     private fun onScreenText(text: String) {
-        if (!isRunning) return
+        if (!isRunning || mainScreenOpen.value) return
         val offer = OfferParser.parse(text)
         val now = System.currentTimeMillis()
         when (stabilizer.feed(offer, now)) {

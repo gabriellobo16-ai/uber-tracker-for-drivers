@@ -88,9 +88,9 @@ class ShiftHistoryTest {
     }
 
     @Test fun historyTextReadsWell() {
-        assertEquals("Wednesday, Dec 23", HistoryText.date(t0, utc))
+        assertEquals("Wed, Dec 23", HistoryText.date(t0, utc))
         assertEquals("Wed, Dec 23 · 6:00 PM", HistoryText.rideTime(t0, utc))
         assertEquals("$12.00", HistoryText.fare(ride(1, t0, 1.0, 1.0)))
-        assertEquals("$12.00 + $3.00 tip", HistoryText.fare(ride(1, t0, 1.0, 1.0).copy(tip = 3.0)))
+        assertEquals("+ $3.00 tip", HistoryText.tip(ride(1, t0, 1.0, 1.0).copy(tip = 3.0)))
     }
 }

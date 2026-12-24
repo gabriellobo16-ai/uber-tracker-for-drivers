@@ -197,7 +197,7 @@ class RideHistoryScreen(
                 visibility = if (byHand) View.GONE else View.VISIBLE
             }
             line(R.id.ride_fare).text = HistoryText.fare(ride)
-            line(R.id.ride_miles).text = HistoryText.tripMiles(ride)
+            line(R.id.ride_miles).text = listOfNotNull(HistoryText.tip(ride), HistoryText.tripMiles(ride)).joinToString("\n")
             v.findViewById<View>(R.id.ride_card).isActivated = ride.id == chosenId
             return v
         }

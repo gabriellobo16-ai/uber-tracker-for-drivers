@@ -14,13 +14,13 @@
         </FrameLayout>
         <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:scrollbars="none">
             <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
-                <View android:layout_width="18dp" android:layout_height="4dp" android:layout_marginEnd="5dp" android:background="@drawable/bg_grip" android:backgroundTint="@color/neon_green" />
+                <View android:layout_width="18dp" android:layout_height="4dp" android:layout_marginEnd="5dp" android:background="@drawable/bg_chip" android:backgroundTint="@color/neon_green" />
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="12dp" android:maxLines="1" android:text="With passenger" android:textColor="@color/text_secondary" android:textSize="12sp" />
-                <View android:layout_width="18dp" android:layout_height="4dp" android:layout_marginEnd="5dp" android:background="@drawable/bg_grip" android:backgroundTint="@color/art_violet" />
+                <View android:layout_width="18dp" android:layout_height="4dp" android:layout_marginEnd="5dp" android:background="@drawable/bg_chip" android:backgroundTint="@color/art_violet" />
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="12dp" android:maxLines="1" android:text="Between rides" android:textColor="@color/text_secondary" android:textSize="12sp" />
-                <View android:layout_width="10dp" android:layout_height="10dp" android:layout_marginEnd="5dp" android:background="@drawable/bg_grip" android:backgroundTint="@color/neon_blue" />
+                <View android:layout_width="10dp" android:layout_height="10dp" android:layout_marginEnd="5dp" android:background="@drawable/bg_chip" android:backgroundTint="@color/neon_blue" />
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="12dp" android:maxLines="1" android:text="Pickup" android:textColor="@color/text_secondary" android:textSize="12sp" />
-                <View android:layout_width="10dp" android:layout_height="10dp" android:layout_marginEnd="5dp" android:background="@drawable/bg_grip" android:backgroundTint="@color/art_magenta" />
+                <View android:layout_width="10dp" android:layout_height="10dp" android:layout_marginEnd="5dp" android:background="@drawable/bg_chip" android:backgroundTint="@color/art_magenta" />
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="12dp" android:maxLines="1" android:text="Drop-off" android:textColor="@color/text_secondary" android:textSize="12sp" />
             </LinearLayout>
         </HorizontalScrollView>

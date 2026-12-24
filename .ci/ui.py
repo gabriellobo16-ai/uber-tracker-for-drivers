@@ -52,14 +52,14 @@ print("new version",db.execute("pragma user_version").fetchone(),"offers",db.exe
 sh(main); time.sleep(5); tap("I'm Online"); tap("AGREE"); tap("CONTINUE WITHOUT"); tap("Start now","Start"); time.sleep(2); sh(cal)
 for k in range(40): sh(f"emu geo fix {-97.74+k*0.0009:.5f} 30.27"); time.sleep(1.6)
 sh("shell input keyevent BACK"); time.sleep(2); tap("Ride History"); time.sleep(4); shot("03_live"); tap("Dashboard"); tap("I'm Offline"); time.sleep(3); db=pull()
-print("recorded shifts",db.execute("select (endMs-startMs)/1000 from shifts").fetchall(),"points",db.execute("select count(*),sum(newStretch) from track_points").fetchall(),"offers",db.execute("select fare,pickupArea,dropoffArea,lat,lon,accepted from offers").fetchall(),"buckets",db.execute("select * from hour_buckets").fetchall())
+print("OWN SCREEN READ" if db.execute("select count(*) from offers where source='OCR' and pickupArea is not null").fetchone()[0]!=1 else "own screen ignored"); print("recorded shifts",db.execute("select (endMs-startMs)/1000 from shifts").fetchall(),"points",db.execute("select count(*),sum(newStretch) from track_points").fetchall(),"offers",db.execute("select fare,pickupArea,dropoffArea,lat,lon,accepted from offers").fetchall(),"buckets",db.execute("select * from hour_buckets").fetchall())
 # 3. a full evening
 print("seeded points",seed.shift(db,now-86400000*1-3*3600000)); db.execute("delete from shifts where id=1"); push(db)
-sh(main); time.sleep(5); tap("Ride History"); time.sleep(3); shot("04_history")
-tap(".*27.40.*"); time.sleep(2); shot("05_ride"); tap("Declined.*"); time.sleep(1); 
+sh(main); time.sleep(5); tap("Ride History"); time.sleep(3); tap("‹"); time.sleep(3); shot("04_history")
+sh("shell input swipe 500 2000 500 1500 400"); time.sleep(1); tap("\\$27.40","\\$12.10"); time.sleep(2); shot("05_ride"); tap("Declined \\(\\d+\\)"); time.sleep(1); 
 x=ui(); m=re.search(r'text="DECLINED"[^>]*?bounds="\[(\d+),(\d+)\]',x); 
 if m: sh(f"shell input tap {int(m.group(1))+20} {int(m.group(2))+10}"); time.sleep(2)
-shot("06_declined"); tap("Accepted.*"); time.sleep(1); shot("07_accepted")
+shot("06_declined"); tap("Accepted \\(\\d+\\)"); time.sleep(1); shot("07_accepted")
 sh("shell wm density 420"); sh("shell wm size 2176x1812"); time.sleep(7); shot("08_fold"); sh("shell wm size 840x2260"); sh("shell wm density 480"); time.sleep(6); shot("09_cover"); sh("shell wm size 2400x1080"); sh("shell wm density 420"); time.sleep(6); shot("10_side")
 sh("shell wm size reset"); sh("shell wm density reset"); time.sleep(5); tap("Dashboard"); time.sleep(1)
 sh("shell input swipe 500 1700 500 500 300"); time.sleep(2); shot("11_dash_mid")
