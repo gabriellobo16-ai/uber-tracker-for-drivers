@@ -30,6 +30,7 @@ def hud():
 print(sh("root")); time.sleep(4); sh("wait-for-device")
 print(sh("install -g old.apk"))
 sh(f"shell appops set {P} SYSTEM_ALERT_WINDOW allow"); sh("logcat -c")
+sh("shell settings put global hide_error_dialogs 1"); time.sleep(25)
 sh("emu geo fix -97.74 30.27")
 main=f"shell am start -n {P}/.ui.MainActivity"; cal=f"shell am start -n {P}/.ui.CalibrationActivity"
 import sqlite3, sys; sys.path.insert(0,".ci"); import seed
@@ -42,13 +43,16 @@ def push(db):
     db.commit(); db.execute("pragma wal_checkpoint(truncate)"); db.execute("pragma journal_mode=delete"); db.commit(); db.close()
     own=sh(f"shell stat -c %u:%g {D}"); sh(f"shell rm -f {D}/ubertracker.db-wal {D}/ubertracker.db-shm"); sh(f"push /tmp/u.db {D}/ubertracker.db"); sh(f"shell chown {own} {D}/ubertracker.db"); sh(f"shell restorecon {D}/ubertracker.db")
 now=int(time.time()*1000)
-sh(main); time.sleep(7); db=pull(); print("old version",db.execute("pragma user_version").fetchone())
+sh(main); time.sleep(20); db=pull(); print("old version",db.execute("pragma user_version").fetchone())
 db.execute("insert into offers(timestampMs,fare,pickupMiles,pickupMinutes,tripMiles,tripMinutes,verdict,accepted,acceptedAtMs,tip,source) values(?,10.4,1,4,8,20,'ACCEPT',1,?,0,'OCR')",(now-60000,now-60000)); push(db)
 print("upgrade",sh("install -r -g app/build/outputs/apk/debug/app-debug.apk")); sh(main); time.sleep(6); 
 if "responding" in ui(): tap("Wait"); time.sleep(8); sh(main); time.sleep(6)
 tap("I'm Online"); tap("AGREE"); tap("CONTINUE WITHOUT"); tap("Start now","Start"); time.sleep(2)
 def fake(t,wait=11): sh(f"shell am start -n {P}/.ui.FakeDriverActivity --es t "+t.encode().hex()); time.sleep(wait)
 
+if not hud():
+    sh(main); time.sleep(8); tap("I'm Online"); tap("AGREE",tries=2); tap("CONTINUE WITHOUT",tries=2); tap("Start now","Start"); time.sleep(4)
+if not hud(): shot("00_noHud"); print("OVERLAY NEVER OPENED DIED"); sys.exit(1)
 print("MODE",os.environ["MODE"],sh("get-state"))
 if os.environ["MODE"]=="moving":
   for k in ("animator_duration_scale","window_animation_scale","transition_animation_scale"): sh(f"shell settings put global {k} 1")
