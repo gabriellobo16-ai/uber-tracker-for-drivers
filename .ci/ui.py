@@ -74,6 +74,9 @@ def ride(fare):
     fake("Main St|0.3 mi|Picking up Josefina|4 min - 1.1 mi",14); fake("Airport Blvd|Dropping off Josefina|14 min - 7.7 mi",14); fake("Arrived at dropoff|Josefina|Complete UberX",14)
     fake("Trip completed|Rate your rider",0); burst(17,14); fake("Finding trips",12)
 fake("Finding trips",9)
+def cpu():
+    f=sh(f"shell cat /proc/$(adb shell pidof {P})/stat").rsplit(")",1)[1].split(); return int(f[11])+int(f[12])
+time.sleep(10); c0=cpu(); time.sleep(40); print("IDLE CPU % of one core", round((cpu()-c0)/40,1))
 for i in range(6): print("health",i,sh("get-state"),sh(f"shell pidof {P}")); time.sleep(3)
 burst(4,2)
 if sh("get-state")!="device": print("EMULATOR DIED"); sys.exit(1)

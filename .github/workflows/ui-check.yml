@@ -15,6 +15,7 @@ jobs:
           - {mode: blank, gpu: swiftshader_indirect}
           - {mode: moving, gpu: swiftshader_indirect}
           - {mode: moving, gpu: swangle_indirect}
+          - {mode: blank, gpu: swangle_indirect}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-java@v5
