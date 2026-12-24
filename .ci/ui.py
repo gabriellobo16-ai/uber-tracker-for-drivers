@@ -43,7 +43,7 @@ now=int(time.time()*1000)
 sh(main); time.sleep(7); db=pull(); print("old version",db.execute("pragma user_version").fetchone())
 db.execute("insert into offers(timestampMs,fare,pickupMiles,pickupMinutes,tripMiles,tripMinutes,verdict,accepted,acceptedAtMs,tip,source) values(?,18.5,1,4,8,20,'ACCEPT',1,?,2,'OCR')",(now-60000,now-60000)); push(db)
 print("upgrade",sh("install -r -g app/build/outputs/apk/debug/app-debug.apk")); sh(main); time.sleep(6); tap("I'm Online"); tap("AGREE"); tap("CONTINUE WITHOUT"); tap("Start now","Start"); time.sleep(2)
-def fake(t,wait=11): sh(f"shell am start -n {P}/.ui.FakeDriverActivity --es t '"+t.replace(" ","_")+"'"); time.sleep(wait)
+def fake(t,wait=11): sh(f"shell am start -n {P}/.ui.FakeDriverActivity --es t "+t.encode().hex()); time.sleep(wait)
 geo=[0]
 def drive(n):
     for _ in range(n): geo[0]+=1; sh(f"emu geo fix {-97.74+geo[0]*0.0015:.5f} 30.27"); time.sleep(1.5)
