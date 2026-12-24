@@ -16,6 +16,8 @@ data class OfferEvaluation(
     val closerMode: Boolean,
     val reason: String,
     val haptic: HapticSignature,
+    /** 0-99. 50 is exactly at the driver's floors, so YES is always 50 or more and NO is always below. */
+    val match: Int? = null,
 )
 
 sealed interface CoachAdvice {
@@ -94,6 +96,13 @@ class CheatCodeEngine(
         val mileOk = perMile == null || perMile * routeFactor >= mileFloor
         val accept = net > 0 && hourlyOk && mileOk
 
+        // How far the weaker of the two numbers is from its floor.
+        val ratio = minOf(
+            if (hourlyFloor > 0) netHourly * routeFactor / hourlyFloor else 2.0,
+            if (mileFloor > 0 && perMile != null) perMile * routeFactor / mileFloor else 2.0,
+        )
+        val match = (ratio * 50).toInt().let { if (accept) it.coerceIn(50, 99) else it.coerceIn(0, 49) }
+
         val reason = when {
             accept && closerMode && route.tag == RouteTag.TOWARD_HOME ->
                 "Heads home, ${route.milesCloser!!.roundToInt()} mi closer"
@@ -112,7 +121,7 @@ class CheatCodeEngine(
         }
         return OfferEvaluation(
             if (accept) Verdict.ACCEPT else Verdict.DECLINE,
-            net, netHourly, perMile, tag, extraMinutes, extraMiles, route.tag, closerMode, reason, haptic,
+            net, netHourly, perMile, tag, extraMinutes, extraMiles, route.tag, closerMode, reason, haptic, match,
         )
     }
 

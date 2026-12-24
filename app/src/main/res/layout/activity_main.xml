@@ -2,60 +2,12 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/scroll"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:fillViewport="true" android:fitsSystemWindows="true">
+    android:clipToPadding="false" android:fitsSystemWindows="true">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:padding="20dp">
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="@string/app_name" android:textColor="@color/text_primary" android:textSize="24sp" android:textStyle="bold" />
-        <TextView style="@style/Body" android:text="@string/disclaimer" />
-        <TextView android:id="@+id/status" style="@style/Body" android:layout_marginTop="18dp" android:textColor="@color/text_primary" android:textSize="16sp" />
-        <Button android:id="@+id/btn_online" style="@style/Action" android:minHeight="72dp" android:text="@string/go_online" android:textSize="22sp" android:textStyle="bold" />
-        <TextView android:id="@+id/progress_text" style="@style/Body" />
-        <TextView android:id="@+id/section_calc" style="@style/Section" android:text="Manual calculator" />
-        <TextView style="@style/FieldLabel" android:labelFor="@+id/calc_fare" android:text="Fare ($)" />
-        <EditText android:id="@+id/calc_fare" style="@style/Field" android:inputType="numberDecimal" android:hint="12.50" />
-        <TextView style="@style/FieldLabel" android:labelFor="@+id/calc_miles" android:text="Total miles, including pickup" />
-        <EditText android:id="@+id/calc_miles" style="@style/Field" android:inputType="numberDecimal" android:hint="8.4" />
-        <TextView style="@style/FieldLabel" android:labelFor="@+id/calc_minutes" android:text="Total minutes, including pickup" />
-        <EditText android:id="@+id/calc_minutes" style="@style/Field" android:inputType="numberDecimal" android:hint="24" />
-        <TextView android:id="@+id/calc_result" style="@style/Body" android:textColor="@color/text_primary" android:textSize="18sp" android:textStyle="bold" android:text="Enter all three to see $/hr and $/mi." />
-        <Button android:id="@+id/btn_calc_log" style="@style/Action" android:text="Log as completed trip" />
-        <Button android:id="@+id/btn_calc_undo" style="@style/Action" android:text="Undo last logged trip" />
-        <TextView android:id="@+id/section_settings" style="@style/Section" android:text="Goal and floors" />
-        <TextView style="@style/FieldLabel" android:labelFor="@+id/set_goal" android:text="Daily goal ($)" />
-        <EditText android:id="@+id/set_goal" style="@style/Field" android:inputType="numberDecimal" android:hint="" />
-        <TextView style="@style/FieldLabel" android:labelFor="@+id/set_hourly" android:text="Minimum net $/hr" />
-        <EditText android:id="@+id/set_hourly" style="@style/Field" android:inputType="numberDecimal" android:hint="" />
-        <TextView style="@style/FieldLabel" android:labelFor="@+id/set_per_mile" android:text="Minimum $/mi" />
-        <EditText android:id="@+id/set_per_mile" style="@style/Field" android:inputType="numberDecimal" android:hint="" />
-        <TextView style="@style/FieldLabel" android:labelFor="@+id/set_cost" android:text="Vehicle cost per mile ($)" />
-        <EditText android:id="@+id/set_cost" style="@style/Field" android:inputType="numberDecimal" android:hint="" />
-        <TextView android:id="@+id/section_anchor" style="@style/Section" android:text="End of shift" />
-        <TextView style="@style/FieldLabel" android:labelFor="@+id/set_finish" android:text="Finish time (24-hour, like 22:30)" />
-        <EditText android:id="@+id/set_finish" style="@style/Field" android:inputType="time" android:hint="22:30" />
-        <TextView style="@style/FieldLabel" android:labelFor="@+id/set_home" android:text="Destination name" />
-        <EditText android:id="@+id/set_home" style="@style/Field" android:inputType="textCapWords" android:hint="Home" />
-        <TextView android:id="@+id/home_status" style="@style/Body" android:text="No destination location saved." />
-        <Button android:id="@+id/btn_home_here" style="@style/Action" android:text="Set destination to where I am now" />
-        <TextView style="@style/Section" android:text="Uber detection" />
-        <TextView style="@style/FieldLabel" android:labelFor="@+id/set_packages" android:text="Driver app packages, separated by commas" />
-        <EditText android:id="@+id/set_packages" style="@style/Field" android:inputType="textNoSuggestions" android:hint="" />
-        <Button android:id="@+id/btn_save" style="@style/Action" android:text="Save settings" />
-        <TextView style="@style/Section" android:text="Offer area" />
-        <Button android:id="@+id/btn_calibrate" style="@style/Action" android:text="@string/calibrate" />
-        <TextView style="@style/Section" android:text="Zones and data" />
-        <TextView style="@style/Body" android:text="Zones are learned from your own offers. Add one here to split a big city into sides." />
-        <TextView style="@style/FieldLabel" android:labelFor="@+id/zone_name" android:text="Zone name" />
-        <EditText android:id="@+id/zone_name" style="@style/Field" android:inputType="textCapWords" android:hint="North side" />
-        <TextView style="@style/FieldLabel" android:labelFor="@+id/zone_keywords" android:text="Street or area words that mean this zone, separated by commas" />
-        <EditText android:id="@+id/zone_keywords" style="@style/Field" android:inputType="textNoSuggestions" android:hint="Lamar, Domain" />
-        <Button android:id="@+id/btn_zone_add" style="@style/Action" android:text="Add zone at my location" />
-        <TextView android:id="@+id/zone_list" style="@style/Body" android:text="" />
-        <Button android:id="@+id/btn_export_csv" style="@style/Action" android:text="Export offers (CSV)" />
-        <Button android:id="@+id/btn_export_zones" style="@style/Action" android:text="Export zone pack (JSON)" />
-        <Button android:id="@+id/btn_import_zones" style="@style/Action" android:text="Import zone pack (JSON)" />
-        <TextView style="@style/Section" android:text="App updates" />
-        <TextView android:id="@+id/version_text" style="@style/Body" />
-        <Button android:id="@+id/btn_update" style="@style/Action" android:text="Check for Updates" />
+        android:orientation="vertical" android:padding="16dp">
+        <include layout="@layout/main_status" />
+        <include layout="@layout/main_insights" />
+        <include layout="@layout/main_calculator" />
+        <include layout="@layout/main_settings" />
     </LinearLayout>
 </ScrollView>

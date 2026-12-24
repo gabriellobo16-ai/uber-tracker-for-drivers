@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="sans-serif-medium"
+        android:text="@string/app_name" android:textColor="@color/text_primary" android:textSize="24sp" />
+    <TextView style="@style/Body" android:layout_marginBottom="16dp" android:text="@string/disclaimer" />
+    <LinearLayout style="@style/Card">
+        <TextView android:id="@+id/status" style="@style/Body" android:layout_marginTop="0dp" android:textColor="@color/text_primary" android:textSize="16sp" />
+        <Button android:id="@+id/btn_online" style="@style/Action" android:background="@drawable/bg_button_solid" android:minHeight="72dp" android:fontFamily="sans-serif-black"
+            android:text="@string/go_online" android:textColor="@color/ink" android:textSize="22sp" />
+    </LinearLayout>
+    <LinearLayout style="@style/Card">
+        <TextView style="@style/Section" android:text="Today" />
+        <TextView android:id="@+id/goal_amount" style="@style/Body" android:fontFamily="sans-serif-medium" android:textColor="@color/neon_green" android:textSize="34sp" />
+        <ProgressBar android:id="@+id/goal_progress" style="@android:style/Widget.ProgressBar.Horizontal"
+            android:layout_width="match_parent" android:layout_height="8dp" android:layout_marginTop="8dp"
+            android:max="100" android:progressDrawable="@drawable/progress_goal" />
+        <TextView android:id="@+id/progress_text" style="@style/Body" android:text="" />
+        <TextView android:id="@+id/pace_text" style="@style/Body" android:text="" android:textColor="@color/text_primary" />
+        <TextView android:id="@+id/forecast_text" style="@style/Body" android:text="" android:textColor="@color/text_primary" />
+    </LinearLayout>
+</merge>

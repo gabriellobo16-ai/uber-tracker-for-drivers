@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <LinearLayout style="@style/Card">
+        <TextView android:id="@+id/section_calc" style="@style/Section" android:text="Manual calculator" />
+        <TextView style="@style/FieldLabel" android:labelFor="@+id/calc_fare" android:text="Fare ($)" />
+        <EditText android:id="@+id/calc_fare" style="@style/Field" android:inputType="numberDecimal" android:hint="12.50" />
+        <TextView style="@style/FieldLabel" android:labelFor="@+id/calc_miles" android:text="Total miles, including pickup" />
+        <EditText android:id="@+id/calc_miles" style="@style/Field" android:inputType="numberDecimal" android:hint="8.4" />
+        <TextView style="@style/FieldLabel" android:labelFor="@+id/calc_minutes" android:text="Total minutes, including pickup" />
+        <EditText android:id="@+id/calc_minutes" style="@style/Field" android:inputType="numberDecimal" android:hint="24" />
+        <TextView android:id="@+id/calc_result" style="@style/Body" android:text="Enter all three to see $/hr and $/mi." android:textColor="@color/text_primary" android:textSize="18sp" />
+        <Button android:id="@+id/btn_calc_log" style="@style/Action" android:text="Log as completed trip" />
+        <Button android:id="@+id/btn_calc_undo" style="@style/Action" android:text="Undo last logged trip" />
+    </LinearLayout>
+    <LinearLayout style="@style/Card">
+        <TextView style="@style/Section" android:text="App updates" />
+        <TextView android:id="@+id/version_text" style="@style/Body" android:text="" />
+        <Button android:id="@+id/btn_update" style="@style/Action" android:text="Check for Updates" />
+    </LinearLayout>
+</merge>

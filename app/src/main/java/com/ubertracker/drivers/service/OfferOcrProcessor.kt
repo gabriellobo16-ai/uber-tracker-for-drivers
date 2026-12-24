@@ -175,7 +175,8 @@ class OfferOcrProcessor(
         recognizer.process(InputImage.fromBitmap(cropped, 0))
             .addOnSuccessListener { text ->
                 lastText = inReadingOrder(text)
-                if (!released && !paused) onText(lastText)
+                if (paused) handler?.post { deduper.reset() } // unread, so look at this screen again later
+                else if (!released) onText(lastText)
             }
             .addOnCompleteListener {
                 cropped.recycle()

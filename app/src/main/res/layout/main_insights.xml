@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <LinearLayout style="@style/Card">
+        <TextView style="@style/Section" android:text="Positioning coach" />
+        <TextView android:id="@+id/coach_text" style="@style/Body" android:text="" android:textColor="@color/neon_green" android:textSize="18sp" />
+        <TextView android:id="@+id/coach_detail" style="@style/Body" android:text="" />
+    </LinearLayout>
+    <LinearLayout style="@style/Card">
+        <TextView style="@style/Section" android:text="Drop-off traps" />
+        <TextView android:id="@+id/trap_text" style="@style/Body" android:text="" />
+    </LinearLayout>
+    <LinearLayout style="@style/Card">
+        <TextView style="@style/Section" android:text="Zone telemetry" />
+        <TextView android:id="@+id/zone_stats" style="@style/Body" android:text="" />
+    </LinearLayout>
+</merge>

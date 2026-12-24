@@ -74,12 +74,13 @@ class SessionManager private constructor(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("disclosure", false)
         set(v) = prefs.edit().putBoolean("disclosure", v).apply()
 
-    var hudX: Int
-        get() = prefs.getInt(K_HUD_X, 0)
-        set(v) = prefs.edit().putInt(K_HUD_X, v).apply()
-    var hudY: Int
-        get() = prefs.getInt(K_HUD_Y, 80)
-        set(v) = prefs.edit().putInt(K_HUD_Y, v).apply()
+    /** HUD position for one screen shape, or null until the driver has dragged it there. */
+    fun hudPosition(screen: String): Pair<Int, Int>? {
+        val v = prefs.getString("hud_$screen", null)?.split(',')?.mapNotNull { it.toIntOrNull() }
+        return if (v?.size == 2) v[0] to v[1] else null
+    }
+
+    fun setHudPosition(screen: String, x: Int, y: Int) = prefs.edit().putString("hud_$screen", "$x,$y").apply()
 
     private fun cropKey(landscape: Boolean) = if (landscape) "crop_landscape" else "crop_portrait"
     private fun double(key: String, default: Double) = prefs.getString(key, null)?.toDoubleOrNull() ?: default
@@ -97,8 +98,6 @@ class SessionManager private constructor(private val prefs: SharedPreferences) {
         private const val K_HOME_LON = "home_lon"
         private const val K_PACKAGES = "packages"
         private const val K_DEADHEAD = "deadhead"
-        private const val K_HUD_X = "hud_x"
-        private const val K_HUD_Y = "hud_y"
 
         @Volatile private var instance: SessionManager? = null
 

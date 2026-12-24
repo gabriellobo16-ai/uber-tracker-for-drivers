@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.drawable.Icon
+import android.hardware.display.DisplayManager
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -18,6 +19,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
+import android.view.Display
 import android.widget.Toast
 import com.ubertracker.drivers.R
 import com.ubertracker.drivers.data.OfferEntity
@@ -117,13 +119,8 @@ class CaptureOverlayService : Service(), HudActions {
         enterForeground(withProjection = pro && consent != null)
 
         if (!Settings.canDrawOverlays(this)) return goOffline()
-        val h = OverlayHudBinder(this, this)
-        try {
-            h.show(session.hudX, session.hudY)
-        } catch (e: RuntimeException) { // permission withdrawn between the check and here
-            return goOffline()
-        }
-        hud = h
+        if (!showHud()) return goOffline()
+        getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
 
         if (pro) {
             location.start()
@@ -133,6 +130,8 @@ class CaptureOverlayService : Service(), HudActions {
                 ForegroundAppWatcher(this@CaptureOverlayService) { session.driverPackages }.watch(::onUberStatus)
             }
         }
+        // The main screen shows the same numbers, and the HUD would cover its buttons.
+        scope.launch { mainScreenOpen.collect { hud?.setVisible(!it) } }
         scope.launch {
             refresh()
             waitZone = zones.zoneAt(location.last)?.key
@@ -147,8 +146,21 @@ class CaptureOverlayService : Service(), HudActions {
         }
     }
 
+    private fun showHud(): Boolean {
+        val h = OverlayHudBinder(this, session::hudPosition, this)
+        try {
+            h.show()
+        } catch (e: RuntimeException) { // permission withdrawn between the check and here
+            return false
+        }
+        h.setVisible(!mainScreenOpen.value)
+        hud = h
+        return true
+    }
+
     private fun goOffline() {
         scope.cancel() // stops the foreground-app watcher first
+        getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
         if (::location.isInitialized) location.stop()
         releaseCapture()
         hud?.remove()
@@ -165,7 +177,27 @@ class CaptureOverlayService : Service(), HudActions {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        hud?.onScreenChanged()
+        onScreenChanged()
+    }
+
+    /** Folding, unfolding and rotating. Some foldables report this before, or without, a configuration change. */
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == Display.DEFAULT_DISPLAY) onScreenChanged()
+        }
+    }
+
+    private fun onScreenChanged() {
+        val h = hud ?: return
+        if (h.densityChanged()) {
+            // Text and spacing were sized for the other screen, so build the HUD again.
+            h.remove()
+            hud = null
+            if (!showHud()) return goOffline()
+            render()
+        } else h.onScreenChanged()
         ocr?.onScreenChanged()
     }
 
@@ -384,10 +416,7 @@ class CaptureOverlayService : Service(), HudActions {
         startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    override fun onMoved(x: Int, y: Int) {
-        session.hudX = x
-        session.hudY = y
-    }
+    override fun onMoved(screen: String, x: Int, y: Int) = session.setHudPosition(screen, x, y)
 
     private fun open(action: String) = startActivity(
         Intent(this, MainActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -424,20 +453,19 @@ class CaptureOverlayService : Service(), HudActions {
         val anchor = session.anchor
         val finish = session.finishMinute?.let(ShiftClock::formatTime)
         val coach = engine?.coach((now - idleSinceMs) / 60_000.0, location.last)?.text.orEmpty()
-        hud?.render(
-            HudState(
-                pro = pro,
-                uber = uberStatus.value,
-                capture = capture,
-                demand = s,
-                bestZone = zones.best?.let { "Best: ${it.zone.label} ($${it.expectedHourly.roundToInt()}/hr)" } ?: "Best: LEARNING ZONES",
-                anchor = if (anchor == null && finish == null) "→ Set destination"
-                else "→ ${anchor?.label ?: "Finish"} (${finish ?: "set time"})",
-                coach = if (pro && ZoneAndDestinationEngine.isCloserMode(hours)) listOf("CLOSER MODE", coach).filter { it.isNotEmpty() }.joinToString(" · ")
-                else coach,
-                dodged = telemetry.dodgedToday,
-            ),
+        val state = HudState(
+            uber = uberStatus.value,
+            capture = capture,
+            demand = s,
+            bestZone = zones.best?.let { "Best: ${it.zone.label} ($${it.expectedHourly.roundToInt()}/hr)" } ?: "Best: LEARNING ZONES",
+            anchor = if (anchor == null && finish == null) "→ Set destination"
+            else "→ ${anchor?.label ?: "Finish"} (${finish ?: "set time"})",
+            coach = if (pro && ZoneAndDestinationEngine.isCloserMode(hours)) listOf("CLOSER MODE", coach).filter { it.isNotEmpty() }.joinToString(" · ")
+            else coach,
+            dodged = telemetry.dodgedToday,
         )
+        liveHud.value = state
+        hud?.render(state)
     }
 
     // ---- Notification ----
@@ -495,16 +523,25 @@ class CaptureOverlayService : Service(), HudActions {
 
         private val liveRunning = MutableStateFlow(false)
         private val liveStatus = MutableStateFlow<UberStatus?>(null)
+        private val liveHud = MutableStateFlow<HudState?>(null)
 
         /** Observed by the main screen. */
         val running: StateFlow<Boolean> get() = liveRunning
         val uberStatus: StateFlow<UberStatus?> get() = liveStatus
+        /** Set by the main screen while it is in front. */
+        val mainScreenOpen = MutableStateFlow(false)
+
+        /** What the HUD is showing, or null when offline. */
+        val hudState: StateFlow<HudState?> get() = liveHud
 
         var isRunning: Boolean
             get() = liveRunning.value
             private set(value) {
                 liveRunning.value = value
-                if (!value) liveStatus.value = null
+                if (!value) {
+                    liveStatus.value = null
+                    liveHud.value = null
+                }
             }
 
         /** [consent] is the one-time result of the screen capture dialog; null means goal strip only. */

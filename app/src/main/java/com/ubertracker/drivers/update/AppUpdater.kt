@@ -99,7 +99,7 @@ class AppUpdater(private val activity: Activity, private val scope: CoroutineSco
                 if (release.isNewerThan(BuildConfig.VERSION_NAME)) offer(release)
                 else toast("You have the latest version (${BuildConfig.VERSION_NAME}).")
             } catch (e: UpdateException) {
-                toast(e.message!!)
+                explain(e.message!!)
             } catch (e: IOException) {
                 toast("Could not reach GitHub. Check your connection and try again.")
             }
@@ -175,7 +175,7 @@ class AppUpdater(private val activity: Activity, private val scope: CoroutineSco
                 }
                 install(apk)
             } catch (e: UpdateException) {
-                toast(e.message!!)
+                explain(e.message!!)
             } catch (e: IOException) {
                 toast("The download stopped. Check your connection and try again.")
             } finally {
@@ -287,6 +287,12 @@ class AppUpdater(private val activity: Activity, private val scope: CoroutineSco
         } catch (e: ActivityNotFoundException) {
             toast("This device has no package installer.")
         }
+    }
+
+    /** A dialog, because Android cuts toasts off after two lines. */
+    private fun explain(message: String) {
+        if (activity.isDestroyed) return
+        AlertDialog.Builder(activity).setMessage(message).setPositiveButton("OK", null).show()
     }
 
     private fun toast(message: String) = Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
