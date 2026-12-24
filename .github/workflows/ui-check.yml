@@ -24,7 +24,7 @@ jobs:
           git fetch -q --depth 1 origin main && git worktree add -q /tmp/old FETCH_HEAD
           cd /tmp/old && chmod +x gradlew && ./gradlew assembleDebug --no-daemon -PappVersionName=0.8.0 && cp app/build/outputs/apk/debug/app-debug.apk $GITHUB_WORKSPACE/old.apk
       - if: matrix.mode == 'blank'
-        run: sed -i 's/^    override fun onDraw(canvas: Canvas) {$/&\n        if (isShown || !isShown) return/' app/src/main/java/com/ubertracker/drivers/ui/LiquidBarView.kt && grep -n 'isShown || ' app/src/main/java/com/ubertracker/drivers/ui/LiquidBarView.kt
+        run: python3 .ci/blank.py
       - run: chmod +x gradlew && ./gradlew assembleDebug testDebugUnitTest --no-daemon -PappVersionName=0.9.0 -PupdateRepo=$GITHUB_REPOSITORY
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
