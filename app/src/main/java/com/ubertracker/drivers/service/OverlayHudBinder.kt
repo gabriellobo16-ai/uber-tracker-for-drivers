@@ -21,7 +21,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.widget.ProgressBar
 import android.widget.TextView
 import com.ubertracker.drivers.R
 import com.ubertracker.drivers.engine.DemandLevel
@@ -35,6 +34,7 @@ import com.ubertracker.drivers.engine.ParsedOffer
 import com.ubertracker.drivers.engine.RouteTag
 import com.ubertracker.drivers.engine.ScreenArea
 import com.ubertracker.drivers.engine.Verdict
+import com.ubertracker.drivers.ui.LiquidBarView
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -171,7 +171,7 @@ class OverlayHudBinder(
             if (s.capture == CaptureState.READY || s.capture == CaptureState.OFF) "● Local Ready" else "● Paused"
         text(R.id.hud_goal).text = HudText.goal(s.demand)
         text(R.id.hud_pace).text = HudText.pace(s.demand)
-        root.findViewById<ProgressBar>(R.id.hud_progress).progress = s.demand.percent
+        root.findViewById<LiquidBarView>(R.id.hud_progress).setEarnings(s.demand.earnedToday, s.demand.goal)
         text(R.id.hud_forecast).text = HudText.forecast(s.demand)
         text(R.id.hud_best_zone).text = s.bestZone
         text(R.id.hud_anchor).text = s.anchor

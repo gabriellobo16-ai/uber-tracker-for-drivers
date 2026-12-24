@@ -174,7 +174,9 @@ class EngineTest {
     @Test fun goalPaceAndForecast() {
         val d = DemandPaceEstimator(utc)
         val s = d.estimate(now, emptyList(), emptyList(), config, 142.0, 240, 45, 2.32)
-        assertEquals("$58 left of $200 · 71%", HudText.goal(s))
+        assertEquals("Goal 71% · $58 left", HudText.goal(s))
+        assertEquals("$142 out of $200", HudText.outOf(142.0, 200.0))
+        assertEquals("$197 out of $198", HudText.outOf(197.9, 198.0))
         assertEquals("Need $25/hr", HudText.pace(s))
         assertNotNull(s.forecast)
         assertTrue(s.forecast!!.start > 142.0)

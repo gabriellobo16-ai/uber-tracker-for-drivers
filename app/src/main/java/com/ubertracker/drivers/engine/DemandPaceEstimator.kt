@@ -122,8 +122,10 @@ class DemandPaceEstimator(private val zoneId: ZoneId = ZoneId.systemDefault()) {
 /** Builds the exact strings on the HUD, kept here so they can be unit tested. */
 object HudText {
     fun goal(d: DemandSnapshot): String =
-        if (d.remaining <= 0) "Goal hit: $${d.earnedToday.roundToInt()} of $${d.goal.roundToInt()}"
-        else "$${kotlin.math.ceil(d.remaining).toInt()} left of $${d.goal.roundToInt()} · ${d.percent}%"
+        if (d.remaining <= 0) "Goal reached" else "Goal ${d.percent}% · $${kotlin.math.ceil(d.remaining).toInt()} left"
+
+    /** The text on the goal bar: "$10 out of $198". Rounds down, so it never shows the goal early. */
+    fun outOf(earned: Double, goal: Double): String = "$${earned.toInt()} out of $${goal.roundToInt()}"
 
     fun pace(d: DemandSnapshot): String = when {
         d.remaining <= 0 -> "Goal met"
