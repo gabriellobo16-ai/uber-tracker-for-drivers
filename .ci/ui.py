@@ -30,13 +30,22 @@ print(sh("install -g app/build/outputs/apk/debug/app-debug.apk"))
 sh(f"shell appops set {P} SYSTEM_ALERT_WINDOW allow"); sh("logcat -c")
 sh("emu geo fix -97.74 30.27")
 main=f"shell am start -n {P}/.ui.MainActivity"; cal=f"shell am start -n {P}/.ui.CalibrationActivity"
-nums=lambda: list(map(int,re.findall(r"\d+",hud())))
-sh("shell input keyevent HOME"); time.sleep(3); sh("shell input swipe 540 1700 540 300 250"); time.sleep(4); shot("00_launcher")
-sh(main); time.sleep(6); shot("01_main")
-tap("I'm Online"); tap("AGREE"); tap("CONTINUE WITHOUT"); tap("Start now","Start"); time.sleep(3); shot("02_online")
-sh(cal); time.sleep(14); f=nums(); print("HUD",f); shot("03_offer")
-sh(f"shell input tap {f[0]+160} {f[3]-250}"); time.sleep(2); shot("04_no"); f=nums()
-sh(f"shell input swipe 300 {f[1]+60} 300 {f[1]+900} 500"); time.sleep(1); shot("05_bright")
-sh("shell wm density 420"); sh("shell wm size 1812x2176"); time.sleep(5); sh("shell input keyevent BACK"); time.sleep(3); shot("06_fold_main")
-sh("shell wm size reset"); sh("shell wm density reset"); time.sleep(4)
-print("UICRASH:\n",sh("logcat -d -b crash")[:6000])
+def tank():
+    m=re.search(r'content-desc="(Daily goal[^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',ui()); print("tank",m and m.groups()); return list(map(int,m.groups()[1:])) if m else None
+sh(main); time.sleep(6)
+sh("shell uiautomator dump /sdcard/u.xml"); a=tank()
+shot("00_main")
+if a:
+    raw=[]
+    sh(f"shell input tap {(a[0]+a[2])//2} {(a[1]+a[3])//2}")
+    t0=time.time()
+    while time.time()-t0<9: raw.append((time.time()-t0, sh("exec-out screencap -p",True)))
+    print("frames",[round(t,1) for t,_ in raw])
+    box=(20,a[1]-60,1060,a[3]+60)
+    for n,(t,b) in enumerate(raw[:16]):
+        im=Image.open(io.BytesIO(b)).convert("RGB").crop(box); im.thumbnail((620,620)); f=io.BytesIO(); im.save(f,"JPEG",quality=85); e=base64.b64encode(f.getvalue()).decode()
+        out.write(f"@@SHOT f{n:02d}\n"); out.writelines(e[k:k+4000]+"\n" for k in range(0,len(e),4000)); out.write("@@END\n")
+sh("shell wm density 420"); sh("shell wm size 1812x2176"); time.sleep(6); shot("90_fold")
+sh("shell wm size 840x2260"); sh("shell wm density 480"); time.sleep(6); shot("91_cover")
+print("gfx",sh(f"shell dumpsys gfxinfo {P} | grep -E 'Total frames|Janky|50th|90th'"))
+out.flush(); print("UICRASH:\n",sh("logcat -d -b crash")[:6000])

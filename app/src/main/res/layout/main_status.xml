@@ -13,14 +13,16 @@
         <Button android:id="@+id/btn_online" style="@style/Action" android:background="@drawable/bg_button_solid" android:minHeight="72dp" android:fontFamily="sans-serif-black"
             android:text="@string/go_online" android:textColor="@color/ink" android:textSize="22sp" />
     </LinearLayout>
-    <LinearLayout style="@style/Card">
-        <TextView style="@style/Section" android:text="Today" />
-        <TextView android:id="@+id/goal_amount" style="@style/Body" android:fontFamily="sans-serif-medium" android:textColor="@color/neon_green" android:textSize="34sp" />
-        <ProgressBar android:id="@+id/goal_progress" style="@android:style/Widget.ProgressBar.Horizontal"
-            android:layout_width="match_parent" android:layout_height="8dp" android:layout_marginTop="8dp"
-            android:max="100" android:progressDrawable="@drawable/progress_goal" />
-        <TextView android:id="@+id/progress_text" style="@style/Body" android:text="" />
-        <TextView android:id="@+id/pace_text" style="@style/Body" android:text="" android:textColor="@color/text_primary" />
-        <TextView android:id="@+id/forecast_text" style="@style/Body" android:text="" android:textColor="@color/text_primary" />
+    <LinearLayout style="@style/Card" android:gravity="center_vertical" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView style="@style/Section" android:text="Today" />
+            <TextView android:id="@+id/goal_amount" style="@style/Body" android:autoSizeMaxTextSize="34sp" android:autoSizeMinTextSize="18sp" android:autoSizeTextType="uniform"
+                android:layout_height="46dp" android:fontFamily="sans-serif-medium" android:gravity="center_vertical" android:maxLines="1" android:textColor="@color/neon_green" />
+            <TextView android:id="@+id/progress_text" style="@style/Body" android:text="" />
+            <TextView android:id="@+id/pace_text" style="@style/Body" android:text="" android:textColor="@color/text_primary" />
+            <TextView android:id="@+id/forecast_text" style="@style/Body" android:text="" android:textColor="@color/text_primary" />
+        </LinearLayout>
+        <com.ubertracker.drivers.ui.LiquidTankView android:id="@+id/goal_tank"
+            android:layout_width="104dp" android:layout_height="158dp" android:layout_marginStart="10dp" />
     </LinearLayout>
 </merge>
