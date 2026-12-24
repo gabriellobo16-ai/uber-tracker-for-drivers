@@ -143,11 +143,15 @@ object HudText {
         d.forecast?.let { "Est. Today: $${it.start.roundToInt()}–$${it.endInclusive.roundToInt()}" }
             ?: "Est. Today: learning"
 
+    /** "$2.14/mi · $34.80/hr (88% Match)". The hourly figure is after vehicle cost. */
     fun numbers(e: OfferEvaluation): String {
-        fun money(v: Double) = String.format(java.util.Locale.US, if (v < 0) "-$%.2f" else "$%.2f", kotlin.math.abs(v))
-        val hr = e.netHourly?.let { "${money(it)}/hr net" }
-        val mi = e.grossPerMile?.let { "${money(it)}/mi" }
-        val profit = e.netProfit?.let { "keep ${money(it)}" }
-        return listOfNotNull(hr, mi, profit).joinToString(" · ")
+        val rates = listOfNotNull(e.grossPerMile?.let { "${money(it)}/mi" }, e.netHourly?.let { "${money(it)}/hr" })
+        return rates.joinToString(" · ") + (e.match?.let { " ($it% Match)" } ?: "")
     }
+
+    fun detail(e: OfferEvaluation): String =
+        listOfNotNull(e.netProfit?.let { "Keep ${money(it)}" }, e.reason).joinToString(" · ")
+
+    private fun money(v: Double) =
+        String.format(java.util.Locale.US, if (v < 0) "-$%.2f" else "$%.2f", kotlin.math.abs(v))
 }

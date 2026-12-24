@@ -2,9 +2,10 @@ package com.ubertracker.drivers.service
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
@@ -17,9 +18,8 @@ import android.view.ContextThemeWrapper
 import android.view.Display
 import android.view.Gravity
 import android.view.LayoutInflater
-import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -28,19 +28,18 @@ import com.ubertracker.drivers.engine.DemandLevel
 import com.ubertracker.drivers.engine.DemandSnapshot
 import com.ubertracker.drivers.engine.DropoffTag
 import com.ubertracker.drivers.engine.HapticSignature
+import com.ubertracker.drivers.engine.HudLayout
 import com.ubertracker.drivers.engine.HudText
 import com.ubertracker.drivers.engine.OfferEvaluation
 import com.ubertracker.drivers.engine.RouteTag
+import com.ubertracker.drivers.engine.ScreenArea
 import com.ubertracker.drivers.engine.Verdict
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 enum class CaptureState { OFF, READY, PAUSED, STOPPED, BLOCKED }
 
 data class HudState(
-    val pro: Boolean,
     val uber: UberStatus?,
     val capture: CaptureState,
     val demand: DemandSnapshot,
@@ -59,20 +58,31 @@ interface HudActions {
     fun onTip(amount: Double)
     fun onManual()
     fun onRearm()
-    fun onMoved(x: Int, y: Int)
+    fun onMoved(screen: String, x: Int, y: Int)
 }
 
 /**
- * The floating HUD. It never takes focus and only covers its own rectangle, so every touch outside
- * it goes to the app below, including Accept and Decline.
+ * The floating glass HUD. It never takes focus and only covers its own rectangle, so every touch
+ * outside it goes to the app below, including Accept and Decline.
  */
-class OverlayHudBinder(private val context: Context, private val actions: HudActions) {
+class OverlayHudBinder(
+    service: Context,
+    private val savedPosition: (screen: String) -> Pair<Int, Int>?,
+    private val actions: HudActions,
+) {
+    /** On Android 11+ an overlay needs its own context to be told the right screen size after a fold. */
+    private val context: Context = if (Build.VERSION.SDK_INT >= 30) {
+        service.createDisplayContext(service.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY))
+            .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+    } else service
+
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
+    private var area = measure()
 
     @SuppressLint("InflateParams") // A window root has no parent.
-    private val root: View = LayoutInflater.from(ContextThemeWrapper(context, R.style.Theme_UberTracker))
-        .inflate(R.layout.overlay_hud, null)
+    private val root = LayoutInflater.from(ContextThemeWrapper(context, R.style.Theme_UberTracker))
+        .inflate(R.layout.overlay_hud, null) as DraggableHudLayout
 
     private val params = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -82,6 +92,7 @@ class OverlayHudBinder(private val context: Context, private val actions: HudAct
     ).apply { gravity = Gravity.TOP or Gravity.START }
 
     private var attached = false
+    private var last: HudState? = null
 
     /** Screen position of the HUD, read by the capture thread. */
     @Volatile var bounds: Rect? = null
@@ -90,10 +101,8 @@ class OverlayHudBinder(private val context: Context, private val actions: HudAct
     private fun text(id: Int): TextView = root.findViewById(id)
     private fun view(id: Int): View = root.findViewById(id)
 
-    fun show(x: Int, y: Int) {
-        params.x = x
-        params.y = y
-        params.width = hudWidth()
+    fun show() {
+        place()
         wire()
         windowManager.addView(root, params)
         attached = true
@@ -107,94 +116,104 @@ class OverlayHudBinder(private val context: Context, private val actions: HudAct
         bounds = null
     }
 
+    fun densityChanged(): Boolean = measure().density != area.density
+
     fun onScreenChanged() {
-        if (!attached) return
-        params.width = hudWidth()
+        val now = measure()
+        if (!attached || now == area) return
+        area = now
+        place()
         windowManager.updateViewLayout(root, params)
+        last?.let(::render)
         handler.post(::keepOnScreen)
+    }
+
+    /** The driver's own spot for this screen shape, or upper center. */
+    private fun place() {
+        params.width = HudLayout.widthPx(area)
+        val (x, y) = savedPosition(area.key) ?: HudLayout.defaultPosition(area, params.width)
+        params.x = x
+        params.y = y
     }
 
     // ---- Content ----
 
     fun render(s: HudState) {
+        last = s
         val status = text(R.id.hud_app_status)
-        status.visibility = if (s.uber != null) View.VISIBLE else View.GONE
+        show(status, s.uber != null)
         s.uber?.let {
-            status.text = it.label
-            tint(status, when (it) {
-                UberStatus.UBER_ONLINE -> R.color.yes
-                UberStatus.STANDBY -> R.color.slate
-                UberStatus.NO_USAGE_ACCESS -> R.color.check
+            chip(status, it.label, when (it) {
+                UberStatus.UBER_ONLINE -> R.color.neon_green
+                UberStatus.STANDBY -> R.color.text_secondary
+                UberStatus.NO_USAGE_ACCESS -> R.color.neon_gold
             })
             status.isClickable = it == UberStatus.NO_USAGE_ACCESS
         }
-
-        val demand = text(R.id.hud_demand)
-        demand.visibility = if (s.pro) View.VISIBLE else View.GONE
-        demand.text = s.demand.level.name
-        tint(demand, when (s.demand.level) {
-            DemandLevel.BUSY -> R.color.yes
-            DemandLevel.NORMAL -> R.color.normal
-            DemandLevel.SLOW -> R.color.check
-            DemandLevel.UNKNOWN -> R.color.slate
-        })
+        val (demand, demandColor) = when (s.demand.level) {
+            DemandLevel.BUSY -> "BUSY" to R.color.neon_green
+            DemandLevel.NORMAL -> "NORMAL" to R.color.neon_blue
+            DemandLevel.SLOW -> "SLOW" to R.color.neon_gold
+            DemandLevel.UNKNOWN -> "LEARNING" to R.color.text_secondary
+        }
+        chip(text(R.id.hud_demand), demand, demandColor)
 
         text(R.id.hud_local_status).text =
             if (s.capture == CaptureState.READY || s.capture == CaptureState.OFF) "● Local Ready" else "● Paused"
         text(R.id.hud_goal).text = HudText.goal(s.demand)
         text(R.id.hud_pace).text = HudText.pace(s.demand)
         root.findViewById<ProgressBar>(R.id.hud_progress).progress = s.demand.percent
-
-        val proRows = if (s.pro) View.VISIBLE else View.GONE
-        view(R.id.hud_forecast).visibility = proRows
-        view(R.id.hud_zone_row).visibility = proRows
-        view(R.id.hud_coach_row).visibility = proRows
         text(R.id.hud_forecast).text = HudText.forecast(s.demand)
         text(R.id.hud_best_zone).text = s.bestZone
         text(R.id.hud_anchor).text = s.anchor
         text(R.id.hud_coach).text = s.coach
         text(R.id.hud_dodged).text = String.format(Locale.US, "Dodged: %d", s.dodged)
+        showDetails()
 
         val banner = text(R.id.hud_banner)
-        when (s.capture) {
-            CaptureState.STOPPED -> {
-                banner.setText(R.string.rearm)
-                banner.visibility = View.VISIBLE
-            }
-            CaptureState.BLOCKED -> {
-                banner.text = "This screen can't be read. Tap for the manual calculator."
-                banner.visibility = View.VISIBLE
-            }
-            else -> banner.visibility = View.GONE
-        }
+        show(banner, s.capture == CaptureState.STOPPED || s.capture == CaptureState.BLOCKED)
+        if (s.capture == CaptureState.STOPPED) banner.setText(R.string.rearm)
+        else banner.text = "This screen can't be read. Tap for the manual calculator."
+        banner.background = glass(R.color.neon_gold, 12f)
         banner.setOnClickListener { if (s.capture == CaptureState.STOPPED) actions.onRearm() else actions.onManual() }
+    }
+
+    /** Sideways phones hide the planning rows while an offer is up. */
+    private fun showDetails() {
+        val visible = !(HudLayout.isShort(area) && view(R.id.hud_verdict).visibility == View.VISIBLE)
+        for (id in DETAIL_ROWS) show(view(id), visible)
     }
 
     fun showOffer(e: OfferEvaluation, deadhead: Double) {
         val card = view(R.id.hud_verdict)
         val (title, color) = when (e.verdict) {
-            Verdict.ACCEPT -> "YES · ACCEPT" to R.color.yes
-            Verdict.DECLINE -> "NO · DECLINE" to R.color.no
-            Verdict.CHECK -> "CHECK · MANUAL" to R.color.check
+            Verdict.ACCEPT -> "YES · ACCEPT" to R.color.neon_green
+            Verdict.DECLINE -> "NO · DECLINE" to R.color.neon_red
+            Verdict.CHECK -> "CHECK · MANUAL" to R.color.neon_gold
         }
-        text(R.id.verdict_title).text = title
-        tint(card, color)
-        text(R.id.verdict_numbers).apply {
-            text = HudText.numbers(e)
-            visibility = if (e.netHourly != null) View.VISIBLE else View.GONE
+        card.background = glass(color, 16f)
+        text(R.id.verdict_title).apply {
+            text = title
+            setTextColor(context.getColor(color))
+            setShadowLayer(14f, 0f, 0f, context.getColor(color) and 0x00FFFFFF or (0x99 shl 24))
         }
-        text(R.id.verdict_reason).text = e.reason
-        text(R.id.chip_deadhead).text = String.format(Locale.US, "%.1fx", deadhead)
+        text(R.id.verdict_numbers).text = HudText.numbers(e)
+        show(text(R.id.verdict_numbers), e.netHourly != null)
+        text(R.id.verdict_reason).text = HudText.detail(e)
 
-        val trap = text(R.id.tag_trap)
-        trap.visibility = if (e.dropoffTag == DropoffTag.DEAD) View.VISIBLE else View.GONE
-        trap.text = if (e.extraMinutes >= 1) "DEAD DROP (+${e.extraMinutes.roundToInt()}m)" else "DEAD DROP"
-
+        chip(text(R.id.chip_deadhead), String.format(Locale.US, "%.1fx DEADHEAD", deadhead),
+            if (deadhead > 1) R.color.neon_gold else R.color.text_primary)
+        val drop = text(R.id.tag_drop)
+        show(drop, e.dropoffTag == DropoffTag.DEAD || e.dropoffTag == DropoffTag.HIGH)
+        if (e.dropoffTag == DropoffTag.HIGH) chip(drop, "SAFE DROP", R.color.neon_green)
+        else chip(drop, if (e.extraMinutes >= 1) "DEAD DROP (+${e.extraMinutes.roundToInt()}m)" else "DEAD DROP", R.color.neon_red)
         val route = text(R.id.tag_route)
-        route.visibility = if (e.route == RouteTag.TOWARD_HOME || e.route == RouteTag.AWAY) View.VISIBLE else View.GONE
-        route.text = if (e.route == RouteTag.TOWARD_HOME) "TOWARD HOME" else "AWAY"
+        show(route, e.route == RouteTag.TOWARD_HOME || e.route == RouteTag.AWAY)
+        if (e.route == RouteTag.TOWARD_HOME) chip(route, "TOWARD HOME", R.color.neon_green)
+        else chip(route, "AWAY", R.color.neon_gold)
 
         card.visibility = View.VISIBLE
+        showDetails()
         handler.removeCallbacks(collapse)
         handler.postDelayed(collapse, COLLAPSE_MS)
     }
@@ -204,65 +223,65 @@ class OverlayHudBinder(private val context: Context, private val actions: HudAct
     fun hideOffer() {
         view(R.id.hud_verdict).visibility = View.GONE
         view(R.id.hud_tips).visibility = View.GONE
+        showDetails()
     }
 
     private fun wire() {
         text(R.id.hud_app_status).setOnClickListener { actions.onUsageAccess() }
         text(R.id.hud_app_status).isClickable = false
-        view(R.id.hud_zone_row).setOnClickListener { actions.onEditDestination() }
+        view(R.id.hud_best_zone).setOnClickListener { actions.onEditDestination() }
+        view(R.id.hud_anchor).setOnClickListener { actions.onEditDestination() }
         view(R.id.chip_deadhead).setOnClickListener { actions.onDeadhead() }
         view(R.id.action_log).setOnClickListener { actions.onLog() }
         view(R.id.action_undo).setOnClickListener { actions.onUndo() }
         view(R.id.action_manual).setOnClickListener { actions.onManual() }
         val tips = view(R.id.hud_tips)
-        view(R.id.action_tip).setOnClickListener {
-            tips.visibility = if (tips.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        }
+        view(R.id.action_tip).setOnClickListener { show(tips, tips.visibility != View.VISIBLE) }
         mapOf(R.id.tip_1 to 1.0, R.id.tip_2 to 2.0, R.id.tip_5 to 5.0, R.id.tip_10 to 10.0).forEach { (id, amount) ->
             view(id).setOnClickListener {
                 tips.visibility = View.GONE
                 actions.onTip(amount)
             }
         }
-        enableDrag()
+        var startX = 0
+        var startY = 0
+        root.onDragStart = {
+            startX = params.x
+            startY = params.y
+        }
+        root.onDrag = { dx, dy -> moveTo(startX + dx, startY + dy) }
+        root.onDragEnd = { actions.onMoved(area.key, params.x, params.y) }
+    }
+
+    // ---- Glass ----
+
+    private fun show(v: View, visible: Boolean) {
+        v.visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
+    private fun chip(v: TextView, label: String, color: Int) {
+        v.text = label
+        v.setTextColor(context.getColor(color))
+        v.background = glass(color, 20f)
+    }
+
+    /** Smoked glass with a hint of [color] in it and a thin glowing edge. */
+    private fun glass(color: Int, radiusDp: Float): GradientDrawable {
+        val c = context.getColor(color)
+        fun shade(of: Int, base: Int) = base + of / 9
+        val fill = Color.argb(0xA6, shade(Color.red(c), 10), shade(Color.green(c), 14), shade(Color.blue(c), 20))
+        return GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = radiusDp * area.density
+            setStroke(area.density.roundToInt().coerceAtLeast(1), Color.argb(0x80, Color.red(c), Color.green(c), Color.blue(c)))
+        }
     }
 
     // ---- Position ----
 
-    @SuppressLint("ClickableViewAccessibility") // The strip itself has no click action.
-    private fun enableDrag() {
-        val slop = ViewConfiguration.get(context).scaledTouchSlop
-        var startX = 0
-        var startY = 0
-        var downX = 0f
-        var downY = 0f
-        var dragging = false
-        root.setOnTouchListener { _, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    startX = params.x
-                    startY = params.y
-                    downX = e.rawX
-                    downY = e.rawY
-                    dragging = false
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = e.rawX - downX
-                    val dy = e.rawY - downY
-                    if (abs(dx) > slop || abs(dy) > slop) dragging = true
-                    if (dragging) moveTo(startX + dx.toInt(), startY + dy.toInt())
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) actions.onMoved(params.x, params.y)
-            }
-            true
-        }
-    }
-
     private fun moveTo(x: Int, y: Int) {
         if (!attached) return
-        val m = screen()
-        val newX = x.coerceIn(0, (m.widthPixels - root.width).coerceAtLeast(0))
-        val newY = y.coerceIn(0, (m.heightPixels - root.height).coerceAtLeast(0))
+        val (newX, newY) = HudLayout.clamp(area, x, y, root.width, root.height)
         if (newX != params.x || newY != params.y) {
             params.x = newX
             params.y = newY
@@ -280,19 +299,22 @@ class OverlayHudBinder(private val context: Context, private val actions: HudAct
         bounds = Rect(at[0], at[1], at[0] + root.width, at[1] + root.height)
     }
 
-    private fun hudWidth(): Int {
-        val m = screen()
-        val margin = (16 * m.density).toInt()
-        return min(m.widthPixels - margin, (MAX_WIDTH_DP * m.density).toInt())
-    }
-
-    @Suppress("DEPRECATION")
-    private fun screen(): DisplayMetrics = DisplayMetrics().also {
-        context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(it)
-    }
-
-    private fun tint(v: View, color: Int) {
-        v.backgroundTintList = ColorStateList.valueOf(context.getColor(color))
+    private fun measure(): ScreenArea {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val m = windowManager.currentWindowMetrics
+            val bars = m.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+            )
+            val b = m.bounds
+            return ScreenArea(
+                b.width(), b.height(), context.resources.displayMetrics.density,
+                bars.left, bars.top, b.width() - bars.right, b.height() - bars.bottom,
+            )
+        }
+        val m = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(m)
+        return ScreenArea(m.widthPixels, m.heightPixels, m.density, top = (24 * m.density).toInt())
     }
 
     // ---- Haptics ----
@@ -322,6 +344,8 @@ class OverlayHudBinder(private val context: Context, private val actions: HudAct
 
     private companion object {
         const val COLLAPSE_MS = 18_000L
-        const val MAX_WIDTH_DP = 400
+        val DETAIL_ROWS = intArrayOf(
+            R.id.hud_forecast, R.id.hud_best_zone, R.id.hud_anchor, R.id.hud_coach, R.id.hud_dodged,
+        )
     }
 }

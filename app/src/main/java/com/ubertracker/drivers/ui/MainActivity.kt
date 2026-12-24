@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -16,6 +17,7 @@ import android.text.TextWatcher
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -31,13 +33,16 @@ import com.ubertracker.drivers.data.TelemetryRepository
 import com.ubertracker.drivers.data.ZonePackCodec
 import com.ubertracker.drivers.engine.CheatCodeEngine
 import com.ubertracker.drivers.engine.DemandLevelInput
+import com.ubertracker.drivers.engine.DemandPaceEstimator
 import com.ubertracker.drivers.engine.DestinationAnchor
 import com.ubertracker.drivers.engine.DriverConfig
+import com.ubertracker.drivers.engine.DropoffTag
 import com.ubertracker.drivers.engine.GeoPoint
 import com.ubertracker.drivers.engine.HudText
 import com.ubertracker.drivers.engine.ParsedOffer
 import com.ubertracker.drivers.engine.ShiftClock
 import com.ubertracker.drivers.engine.Verdict
+import com.ubertracker.drivers.engine.Zone
 import com.ubertracker.drivers.engine.ZoneAndDestinationEngine
 import com.ubertracker.drivers.service.CaptureOverlayService
 import com.ubertracker.drivers.service.ForegroundAppWatcher
@@ -49,6 +54,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     private lateinit var session: SessionManager
@@ -100,8 +106,12 @@ class MainActivity : ComponentActivity() {
         showSettings()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(CaptureOverlayService.running, CaptureOverlayService.uberStatus) { on, uber -> on to uber }
-                    .collect { (on, uber) -> showOnline(on, uber) }
+                launch {
+                    combine(CaptureOverlayService.running, CaptureOverlayService.uberStatus) { on, uber -> on to uber }
+                        .collect { (on, uber) -> showOnline(on, uber) }
+                }
+                // Follows the HUD while online, so both always show the same numbers.
+                CaptureOverlayService.hudState.collect { showProgress() }
             }
         }
         if (savedInstanceState == null) handle(intent)
@@ -115,7 +125,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         updater.onResume()
-        showProgress()
     }
 
     private fun handle(intent: Intent) {
@@ -128,7 +137,12 @@ class MainActivity : ComponentActivity() {
 
     private fun scrollTo(id: Int) {
         val scroll = findViewById<ScrollView>(R.id.scroll)
-        scroll.post { scroll.smoothScrollTo(0, findViewById<View>(id).top) }
+        scroll.post {
+            val target = findViewById<View>(id)
+            val at = Rect(0, 0, target.width, target.height)
+            scroll.offsetDescendantRectToMyCoords(target, at)
+            scroll.smoothScrollTo(0, at.top - scroll.paddingTop)
+        }
     }
 
     // ---- Online flow: only the button starts it ----
@@ -228,19 +242,57 @@ class MainActivity : ComponentActivity() {
         }
         findViewById<Button>(R.id.btn_online).apply {
             setText(if (on) R.string.go_offline else R.string.go_online)
-            backgroundTintList = ColorStateList.valueOf(getColor(if (on) R.color.no else R.color.yes))
+            backgroundTintList = ColorStateList.valueOf(getColor(if (on) R.color.neon_red else R.color.neon_green))
         }
     }
 
     private fun showProgress() {
         lifecycleScope.launch {
-            val t = withContext(Dispatchers.IO) { repository.load(System.currentTimeMillis()) }
-            label(R.id.progress_text).text = String.format(
-                Locale.US, "Today: $%.2f of $%.0f from %d trips", t.earnedToday, session.config.dailyGoal, t.tripsToday,
+            val now = System.currentTimeMillis()
+            val config = session.config
+            val t = withContext(Dispatchers.IO) { repository.load(now) }
+            val live = CaptureOverlayService.hudState.value
+            val demand = live?.demand ?: DemandPaceEstimator().estimate(
+                nowMs = now, samples = t.samples, buckets = t.buckets, config = config, earnedToday = t.earnedToday,
+                onlineMinutesToday = t.onlineMinutesToday, onlineMinutesInWindow = 0,
+                hoursLeft = ShiftClock().hoursLeft(now, session.finishMinute),
             )
-            label(R.id.zone_list).text =
-                if (t.zones.isEmpty()) "No zones yet." else "Your zones: " + t.zones.take(12).joinToString(", ") { it.label }
+            label(R.id.goal_amount).text = String.format(Locale.US, "$%.0f / $%.0f", t.earnedToday, config.dailyGoal)
+            findViewById<ProgressBar>(R.id.goal_progress).progress = demand.percent
+            label(R.id.progress_text).text =
+                "${if (t.tripsToday == 1) "1 trip" else "${t.tripsToday} trips"} logged · ${t.dodgedToday} bad offers dodged"
+            label(R.id.pace_text).text = HudText.pace(demand)
+            label(R.id.forecast_text).text = HudText.forecast(demand)
+
+            label(R.id.coach_text).text = when {
+                live == null -> "Offline"
+                live.coach.isEmpty() -> "Watching"
+                else -> live.coach
+            }
+            label(R.id.coach_detail).text =
+                if (live == null) "Go online to get advice on where to wait." else "Advice starts after 5 minutes without a trip."
+            showZones(t.zones, ZoneAndDestinationEngine(t.zones, t.samples), config)
         }
+    }
+
+    private fun showZones(zones: List<Zone>, stats: ZoneAndDestinationEngine, config: DriverConfig) {
+        val engine = CheatCodeEngine(stats, config)
+        val tagged = zones.groupBy { engine.dropoffTag(it) }
+        fun names(tag: DropoffTag) = tagged[tag].orEmpty().take(6).joinToString(", ") { z ->
+            "${z.label} (${stats.averageWait(z.key)!!.roundToInt()} min wait)"
+        }
+        val lines = listOf("Dead drops" to DropoffTag.DEAD, "Safe drops" to DropoffTag.HIGH, "Average" to DropoffTag.MED)
+            .filter { (_, tag) -> tag in tagged }.map { (title, tag) -> "$title: ${names(tag)}" }
+        label(R.id.trap_text).text =
+            if (lines.isEmpty()) "Learning. An area is rated after ${ZoneAndDestinationEngine.MIN_WAITS} of your own waits there."
+            else lines.joinToString("\n")
+        label(R.id.zone_stats).text =
+            if (stats.scores.isEmpty()) "Learning. A zone is ranked after ${ZoneAndDestinationEngine.MIN_OFFERS} offers and ${ZoneAndDestinationEngine.MIN_WAITS} waits there."
+            else stats.scores.take(6).joinToString("\n") {
+                "${it.zone.label}: $${it.expectedHourly.roundToInt()}/hr · ${it.averageWaitMinutes.roundToInt()} min wait · ${it.offers} offers"
+            }
+        label(R.id.zone_list).text =
+            if (zones.isEmpty()) "No zones yet." else "Your zones: " + zones.take(12).joinToString(", ") { it.label }
     }
 
     // ---- Calculator ----
@@ -262,8 +314,8 @@ class MainActivity : ComponentActivity() {
         }
         val e = CheatCodeEngine(ZoneAndDestinationEngine(emptyList(), emptyList()), session.config)
             .evaluate(offer, DemandLevelInput.UNKNOWN, null, null)
-        out.text = "${if (e.verdict == Verdict.ACCEPT) "YES" else "NO"} · ${HudText.numbers(e)}\n${e.reason}"
-        out.setTextColor(getColor(if (e.verdict == Verdict.ACCEPT) R.color.accent else R.color.text_primary))
+        out.text = "${if (e.verdict == Verdict.ACCEPT) "YES" else "NO"} · ${HudText.numbers(e)}\n${HudText.detail(e)}"
+        out.setTextColor(getColor(if (e.verdict == Verdict.ACCEPT) R.color.neon_green else R.color.text_primary))
     }
 
     private fun logManual() {

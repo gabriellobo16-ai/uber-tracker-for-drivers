@@ -21,11 +21,11 @@ class CropBoxView @JvmOverloads constructor(context: Context, attrs: AttributeSe
     private val grip = 28 * density
     private val shade = Paint().apply { color = Color.argb(150, 0, 0, 0) }
     private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = context.getColor(R.color.accent)
+        color = context.getColor(R.color.neon_green)
         style = Paint.Style.STROKE
         strokeWidth = 3 * density
     }
-    private val knob = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.accent) }
+    private val knob = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.neon_green) }
     private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
     private val shown = RectF()
 

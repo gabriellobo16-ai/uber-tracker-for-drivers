@@ -42,6 +42,29 @@ class EngineTest {
         assertEquals(HapticSignature.DOUBLE_CRISP, e.haptic)
     }
 
+    @Test fun matchScoreAgreesWithTheVerdict() {
+        val yes = engine().judge(offer(15.0, 10.0, 30.0)) // 24/hr on a 20 floor is the weaker number
+        assertEquals(60, yes.match)
+        assertEquals("$1.50/mi · $24.00/hr (60% Match)", HudText.numbers(yes))
+        assertTrue(engine().judge(offer(5.0, 10.0, 30.0)).match!! < 50)
+        assertNull(engine().judge(offer(null, 10.0, 30.0)).match)
+    }
+
+    @Test fun hudFitsEveryScreen() {
+        val phone = ScreenArea(1080, 2400, 2.75f, top = 80, bottom = 2340)
+        val fold = ScreenArea(2176, 1812, 2.625f, top = 70, bottom = 1760)
+        val narrow = ScreenArea(840, 2260, 3f)
+        val sideways = ScreenArea(2400, 1080, 2.75f)
+        assertEquals(1036, HudLayout.widthPx(phone))
+        assertEquals(1155, HudLayout.widthPx(fold)) // 440dp of an 829dp screen
+        assertEquals(792, HudLayout.widthPx(narrow))
+        assertTrue(HudLayout.isShort(sideways) && !HudLayout.isShort(fold))
+        assertEquals(510 to 91, HudLayout.defaultPosition(fold, 1155))
+        assertEquals(21 to 91, HudLayout.clamp(fold, -500, -500, 1155, 600))
+        assertEquals(1000 to 1139, HudLayout.clamp(fold, 9999, 9999, 1155, 600))
+        assertEquals(24 to 24, HudLayout.clamp(narrow, 0, 0, 792, 9999)) // taller than the screen
+    }
+
     @Test fun lowOffersAreDeclined() {
         val e = engine().judge(offer(5.0, 10.0, 30.0))
         assertEquals(Verdict.DECLINE, e.verdict)

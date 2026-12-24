@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:fitsSystemWindows="true" android:orientation="vertical" android:padding="16dp">
-    <TextView style="@style/Section" android:layout_marginTop="0dp" android:text="@string/calibrate" />
+    <TextView style="@style/Section" android:text="@string/calibrate" />
     <TextView style="@style/Body" android:text="@string/calibration_help" />
     <com.ubertracker.drivers.ui.CropBoxView android:id="@+id/crop_view"
         android:layout_width="match_parent" android:layout_height="0dp"

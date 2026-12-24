@@ -1,117 +1,93 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.ubertracker.drivers.service.DraggableHudLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/hud_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/bg_hud"
-    android:orientation="vertical"
-    android:padding="10dp">
+    android:background="@drawable/bg_glassmorphic_hud"
+    android:maxWidth="520dp"
+    android:paddingTop="12dp"
+    android:paddingEnd="12dp"
+    android:paddingBottom="12dp">
 
-    <LinearLayout
-        android:id="@+id/hud_strip"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical">
+    <!-- Grip: shows that the whole card can be dragged. -->
+    <View android:id="@+id/hud_grip"
+        android:layout_width="4dp" android:layout_height="40dp" android:layout_marginStart="6dp"
+        android:background="@drawable/bg_grip"
+        app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-            <TextView android:id="@+id/hud_app_status" style="@style/Pill" />
-            <TextView android:id="@+id/hud_demand" style="@style/Pill" android:layout_marginStart="6dp" />
-            <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
-            <TextView android:id="@+id/hud_local_status"
-                android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:maxLines="1" android:textColor="@color/text_secondary" android:textSize="12sp" />
-        </LinearLayout>
+    <View android:id="@+id/hud_content"
+        android:layout_width="0dp" android:layout_height="0dp" android:layout_marginStart="10dp"
+        app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toEndOf="@id/hud_grip" app:layout_constraintTop_toTopOf="parent" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="horizontal">
-            <TextView android:id="@+id/hud_goal"
-                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                android:ellipsize="end" android:maxLines="1"
-                android:textColor="@color/text_primary" android:textSize="15sp" android:textStyle="bold" />
-            <TextView android:id="@+id/hud_pace"
-                android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_marginStart="8dp" android:maxLines="1"
-                android:textColor="@color/text_primary" android:textSize="13sp" />
-        </LinearLayout>
+    <TextView android:id="@+id/hud_app_status" style="@style/Pill"
+        app:layout_constraintStart_toStartOf="@id/hud_content" app:layout_constraintTop_toTopOf="parent" />
+    <TextView android:id="@+id/hud_demand" style="@style/Pill"
+        android:layout_marginStart="6dp" app:layout_goneMarginStart="0dp" app:layout_constraintStart_toEndOf="@id/hud_app_status" app:layout_constraintTop_toTopOf="parent" />
+    <TextView android:id="@+id/hud_local_status" style="@style/HudText"
+        android:layout_width="0dp" android:layout_marginStart="8dp" android:gravity="end" android:textColor="@color/text_secondary" android:textSize="12sp" app:layout_constraintStart_toEndOf="@id/hud_demand" app:layout_constraintEnd_toEndOf="@id/hud_content" app:layout_constraintBaseline_toBaselineOf="@id/hud_demand" />
+    <TextView android:id="@+id/hud_goal" style="@style/HudText"
+        android:layout_width="0dp" android:fontFamily="sans-serif-medium" android:textSize="16sp" app:layout_constraintStart_toStartOf="@id/hud_content" app:layout_constraintEnd_toStartOf="@id/hud_pace" android:layout_marginTop="8dp" app:layout_constraintTop_toBottomOf="@id/hud_demand" />
+    <TextView android:id="@+id/hud_pace" style="@style/HudText"
+        android:layout_marginStart="8dp" app:layout_constraintEnd_toEndOf="@id/hud_content" app:layout_constraintStart_toEndOf="@id/hud_goal" app:layout_constraintBaseline_toBaselineOf="@id/hud_goal" />
+    <ProgressBar android:id="@+id/hud_progress" style="@android:style/Widget.ProgressBar.Horizontal"
+        android:layout_width="0dp" android:layout_height="5dp" android:max="100" android:progressDrawable="@drawable/progress_goal"
+        app:layout_constraintStart_toStartOf="@id/hud_content" app:layout_constraintEnd_toEndOf="@id/hud_content" android:layout_marginTop="6dp" app:layout_constraintTop_toBottomOf="@id/hud_goal" />
+    <TextView android:id="@+id/hud_forecast" style="@style/HudText"
+        android:layout_width="0dp" app:layout_constraintStart_toStartOf="@id/hud_content" app:layout_constraintEnd_toEndOf="@id/hud_content" android:layout_marginTop="6dp" app:layout_constraintTop_toBottomOf="@id/hud_progress" />
+    <TextView android:id="@+id/hud_best_zone" style="@style/HudText"
+        android:layout_width="0dp" android:minHeight="32dp" android:gravity="center_vertical" app:layout_constraintStart_toStartOf="@id/hud_content" app:layout_constraintEnd_toStartOf="@id/hud_anchor" android:layout_marginTop="0dp" app:layout_constraintTop_toBottomOf="@id/hud_forecast" />
+    <TextView android:id="@+id/hud_anchor" style="@style/HudText"
+        android:layout_width="0dp" android:minHeight="32dp" android:layout_marginStart="8dp" android:gravity="center_vertical|end" app:layout_constraintEnd_toEndOf="@id/hud_content" app:layout_constraintStart_toEndOf="@id/hud_best_zone" app:layout_constraintTop_toTopOf="@id/hud_best_zone" />
+    <TextView android:id="@+id/hud_coach" style="@style/HudText"
+        android:layout_width="0dp" android:fontFamily="sans-serif-medium" android:textColor="@color/neon_green" app:layout_constraintStart_toStartOf="@id/hud_content" app:layout_constraintEnd_toStartOf="@id/hud_dodged" android:layout_marginTop="0dp" app:layout_constraintTop_toBottomOf="@id/hud_best_zone" />
+    <TextView android:id="@+id/hud_dodged" style="@style/HudText"
+        android:layout_marginStart="8dp" android:textColor="@color/text_secondary" app:layout_constraintEnd_toEndOf="@id/hud_content" app:layout_constraintStart_toEndOf="@id/hud_coach" app:layout_constraintTop_toTopOf="@id/hud_coach" />
+    <TextView android:id="@+id/hud_banner" style="@style/HudText"
+        android:layout_width="0dp" android:gravity="center" android:maxLines="2" android:minHeight="44dp" android:padding="8dp" android:fontFamily="sans-serif-medium" android:textSize="14sp" android:visibility="gone" app:layout_constraintStart_toStartOf="@id/hud_content" app:layout_constraintEnd_toEndOf="@id/hud_content" android:layout_marginTop="8dp" app:layout_constraintTop_toBottomOf="@id/hud_coach" />
 
-        <ProgressBar android:id="@+id/hud_progress"
-            style="@android:style/Widget.ProgressBar.Horizontal"
-            android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="5dp"
-            android:max="100" android:progressDrawable="@drawable/progress_goal" />
-
-        <TextView android:id="@+id/hud_forecast" style="@style/HudLine" />
-
-        <LinearLayout android:id="@+id/hud_zone_row"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:minHeight="32dp" android:gravity="center_vertical" android:orientation="horizontal">
-            <TextView android:id="@+id/hud_best_zone" style="@style/HudLine"
-                android:layout_width="0dp" android:layout_weight="1" />
-            <TextView android:id="@+id/hud_anchor" style="@style/HudLine"
-                android:layout_width="0dp" android:layout_weight="1" android:layout_marginStart="8dp" android:gravity="end" />
-        </LinearLayout>
-
-        <LinearLayout android:id="@+id/hud_coach_row"
-            android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-            <TextView android:id="@+id/hud_coach" style="@style/HudLine"
-                android:layout_width="0dp" android:layout_weight="1" android:textStyle="bold" android:textColor="@color/accent" />
-            <TextView android:id="@+id/hud_dodged" style="@style/HudLine"
-                android:layout_width="wrap_content" android:layout_marginStart="8dp" android:textColor="@color/text_secondary" />
-        </LinearLayout>
-    </LinearLayout>
-
-    <TextView android:id="@+id/hud_banner"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="8dp" android:minHeight="44dp" android:gravity="center"
-        android:padding="8dp"
-        android:background="@drawable/bg_verdict" android:textColor="#FFFFFF" android:textSize="14sp" android:textStyle="bold"
-        android:visibility="gone" />
-
-    <LinearLayout android:id="@+id/hud_verdict"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="8dp" android:background="@drawable/bg_verdict"
-        android:orientation="vertical" android:padding="12dp" android:visibility="gone">
-        <TextView android:id="@+id/verdict_title"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:textColor="#FFFFFF" android:textSize="26sp" android:textStyle="bold" />
-        <TextView android:id="@+id/verdict_numbers"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:textColor="#FFFFFF" android:textSize="17sp" />
-        <TextView android:id="@+id/verdict_reason"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:maxLines="2" android:textColor="#FFFFFF" android:textSize="13sp" />
-        <LinearLayout
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" android:gravity="center_vertical" android:orientation="horizontal">
-            <TextView android:id="@+id/chip_deadhead" style="@style/Pill"
-                android:minHeight="40dp" android:minWidth="56dp" android:gravity="center"
-                android:contentDescription="Change empty return miles" />
-            <TextView android:id="@+id/tag_trap" style="@style/Pill" android:layout_marginStart="6dp" android:visibility="gone" />
-            <TextView android:id="@+id/tag_route" style="@style/Pill" android:layout_marginStart="6dp" android:visibility="gone" />
-        </LinearLayout>
-    </LinearLayout>
+    <androidx.constraintlayout.widget.ConstraintLayout android:id="@+id/hud_verdict"
+        android:layout_width="0dp" android:layout_height="wrap_content"
+        android:elevation="3dp" android:padding="12dp" android:translationZ="1dp" android:visibility="gone"
+        app:layout_constraintStart_toStartOf="@id/hud_content" app:layout_constraintEnd_toEndOf="@id/hud_content" android:layout_marginTop="8dp" app:layout_constraintTop_toBottomOf="@id/hud_banner">
+        <TextView android:id="@+id/verdict_title" style="@style/HudText"
+            android:layout_width="0dp" android:fontFamily="sans-serif-black" android:letterSpacing="0.03" android:textSize="26sp"
+            app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent" />
+        <TextView android:id="@+id/verdict_numbers" style="@style/HudText"
+            android:layout_width="0dp" android:fontFamily="sans-serif-medium" android:maxLines="2" android:textSize="17sp"
+            app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toBottomOf="@id/verdict_title" />
+        <TextView android:id="@+id/verdict_reason" style="@style/HudText"
+            android:layout_width="0dp" android:layout_marginTop="2dp" android:maxLines="2"
+            app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toBottomOf="@id/verdict_numbers" />
+        <TextView android:id="@+id/chip_deadhead" style="@style/Pill"
+            android:contentDescription="Change empty return miles" android:gravity="center" android:minHeight="40dp" />
+        <TextView android:id="@+id/tag_drop" style="@style/Pill" android:gravity="center" android:minHeight="40dp" />
+        <TextView android:id="@+id/tag_route" style="@style/Pill" android:gravity="center" android:minHeight="40dp" />
+        <!-- Wraps the chips onto a second row when a narrow cover screen has no room. -->
+        <androidx.constraintlayout.helper.widget.Flow
+            android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+            app:constraint_referenced_ids="chip_deadhead,tag_drop,tag_route"
+            app:flow_firstHorizontalStyle="packed" app:flow_horizontalBias="0" app:flow_horizontalGap="6dp"
+            app:flow_horizontalStyle="packed" app:flow_verticalGap="6dp" app:flow_wrapMode="chain"
+            app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toBottomOf="@id/verdict_reason" />
+    </androidx.constraintlayout.widget.ConstraintLayout>
 
     <LinearLayout android:id="@+id/hud_actions"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="8dp" android:orientation="horizontal">
+        android:layout_width="0dp" android:layout_height="wrap_content" android:orientation="horizontal"
+        app:layout_constraintStart_toStartOf="@id/hud_content" app:layout_constraintEnd_toEndOf="@id/hud_content" android:layout_marginTop="10dp" app:layout_constraintTop_toBottomOf="@id/hud_verdict">
         <TextView android:id="@+id/action_log" style="@style/HudAction" android:text="Log" />
         <TextView android:id="@+id/action_undo" style="@style/HudAction" android:text="Undo" />
         <TextView android:id="@+id/action_tip" style="@style/HudAction" android:text="+Tip" />
-        <TextView android:id="@+id/action_manual" style="@style/HudAction" android:text="Manual" />
+        <TextView android:id="@+id/action_manual" style="@style/HudAction" android:text="Manual" android:layout_marginEnd="0dp" />
     </LinearLayout>
 
     <LinearLayout android:id="@+id/hud_tips"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="6dp" android:orientation="horizontal" android:visibility="gone">
+        android:layout_width="0dp" android:layout_height="wrap_content" android:orientation="horizontal" android:visibility="gone"
+        app:layout_constraintStart_toStartOf="@id/hud_content" app:layout_constraintEnd_toEndOf="@id/hud_content" android:layout_marginTop="6dp" app:layout_constraintTop_toBottomOf="@id/hud_actions">
         <TextView android:id="@+id/tip_1" style="@style/HudAction" android:text="+$1" />
         <TextView android:id="@+id/tip_2" style="@style/HudAction" android:text="+$2" />
         <TextView android:id="@+id/tip_5" style="@style/HudAction" android:text="+$5" />
-        <TextView android:id="@+id/tip_10" style="@style/HudAction" android:text="+$10" />
+        <TextView android:id="@+id/tip_10" style="@style/HudAction" android:text="+$10" android:layout_marginEnd="0dp" />
     </LinearLayout>
-</LinearLayout>
+</com.ubertracker.drivers.service.DraggableHudLayout>
