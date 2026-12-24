@@ -12,6 +12,7 @@ import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.hardware.display.DisplayManager
+import android.location.Location
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -31,11 +32,14 @@ import com.ubertracker.drivers.engine.CheatCodeEngine
 import com.ubertracker.drivers.engine.DemandLevelInput
 import com.ubertracker.drivers.engine.DemandPaceEstimator
 import com.ubertracker.drivers.engine.DemandSnapshot
+import com.ubertracker.drivers.engine.GeoPoint
 import com.ubertracker.drivers.engine.OfferEvaluation
 import com.ubertracker.drivers.engine.OfferParser
 import com.ubertracker.drivers.engine.OfferStabilizer
 import com.ubertracker.drivers.engine.ParsedOffer
 import com.ubertracker.drivers.engine.ShiftClock
+import com.ubertracker.drivers.engine.TrackFilter
+import com.ubertracker.drivers.engine.TrackPoint
 import com.ubertracker.drivers.engine.ZoneAndDestinationEngine
 import com.ubertracker.drivers.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
@@ -75,6 +79,11 @@ class CaptureOverlayService : Service(), HudActions {
     private var zones = ZoneAndDestinationEngine(emptyList(), emptyList())
     private var engine: CheatCodeEngine? = null
     private var snapshot: DemandSnapshot? = null
+
+    private var shiftId: Long? = null
+    private var lastPoint: TrackPoint? = null
+    /** Positions that arrive before the shift has been saved. */
+    private val waitingPoints = mutableListOf<TrackPoint>()
 
     private var onlineSinceMs = 0L
     /** Start of the current wait. Lies in the future while a logged trip is still being driven. */
@@ -123,7 +132,7 @@ class CaptureOverlayService : Service(), HudActions {
         getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
 
         if (pro) {
-            location.start()
+            location.start(::recordRoute)
             capture = CaptureState.STOPPED
             if (consent != null) startCapture(consent)
             scope.launch {
@@ -133,13 +142,21 @@ class CaptureOverlayService : Service(), HudActions {
         // The main screen shows the same numbers, and the HUD would cover its buttons.
         scope.launch { mainScreenOpen.collect { hud?.setVisible(!it) } }
         scope.launch {
+            shiftId = write { repository.startShift(now) }
+            waitingPoints.forEach(::savePoint)
+            waitingPoints.clear()
+        }
+        scope.launch {
             refresh()
             waitZone = zones.zoneAt(location.last)?.key
             var ticks = 0
             while (true) {
                 delay(TICK_MS)
                 if (++ticks % TICKS_PER_MINUTE == 0) {
-                    write { repository.addOnline(System.currentTimeMillis(), minutes = 1) }
+                    write {
+                        repository.addOnline(System.currentTimeMillis(), minutes = 1)
+                        shiftId?.let { repository.extendShift(it, System.currentTimeMillis()) }
+                    }
                     refresh()
                 } else render()
             }
@@ -158,7 +175,22 @@ class CaptureOverlayService : Service(), HudActions {
         return true
     }
 
+    /** Runs quietly while online, for the Ride History map. */
+    private fun recordRoute(fix: Location) {
+        val point = TrackPoint(System.currentTimeMillis(), GeoPoint(fix.latitude, fix.longitude), newStretch = lastPoint == null)
+        if (!TrackFilter.keep(lastPoint, point, fix.accuracy)) return
+        lastPoint = point
+        if (shiftId == null) waitingPoints += point else savePoint(point)
+    }
+
+    private fun savePoint(point: TrackPoint) {
+        val id = shiftId ?: return
+        scope.launch { write { repository.addTrackPoint(id, point) } }
+    }
+
     private fun goOffline() {
+        // Outside this service's scope, which is about to be cancelled.
+        shiftId?.let { id -> CoroutineScope(Dispatchers.IO).launch { repository.extendShift(id, System.currentTimeMillis()) } }
         scope.cancel() // stops the foreground-app watcher first
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
         if (::location.isInitialized) location.stop()
@@ -314,6 +346,7 @@ class CaptureOverlayService : Service(), HudActions {
             originZone = origin, dropoffZone = entry.dropoffZone,
             idleZone = waitZone, idleMinutes = waited.takeIf { it in 0.0..MAX_WAIT_MINUTES },
             verdict = evaluation.verdict.name, source = TelemetryRepository.SOURCE_OCR,
+            pickupArea = offer.pickupArea, dropoffArea = offer.dropoffArea, lat = here?.lat, lon = here?.lon,
         )
         live = entry
         hud?.showOffer(evaluation, session.deadhead)

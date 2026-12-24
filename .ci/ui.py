@@ -26,27 +26,45 @@ def hud():
     f=re.search(r' frame=(\[\S+\]\[\S+\])', m.group(0)) if m else None
     return f.group(1) if f else None
 print(sh("root")); time.sleep(4); sh("wait-for-device")
-print(sh("install -g app/build/outputs/apk/debug/app-debug.apk"))
+print(sh("install -g old.apk"))
 sh(f"shell appops set {P} SYSTEM_ALERT_WINDOW allow"); sh("logcat -c")
 sh("emu geo fix -97.74 30.27")
 main=f"shell am start -n {P}/.ui.MainActivity"; cal=f"shell am start -n {P}/.ui.CalibrationActivity"
-def tank():
-    m=re.search(r'content-desc="(Daily goal[^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',ui()); print("tank",m and m.groups()); return list(map(int,m.groups()[1:])) if m else None
-sh(main); time.sleep(6)
-sh("shell uiautomator dump /sdcard/u.xml"); a=tank()
-shot("00_main")
-if a:
-    for k in ("animator_duration_scale","window_animation_scale","transition_animation_scale"): sh(f"shell settings put global {k} 1")
-    time.sleep(3); raw=[]
-    sh(f"shell input tap {(a[0]+a[2])//2} {(a[1]+a[3])//2}")
-    t0=time.time()
-    while time.time()-t0<14: raw.append((time.time()-t0, sh("exec-out screencap -p",True)))
-    print("frames",[round(t,1) for t,_ in raw])
-    box=(20,a[1]-60,1060,a[3]+60)
-    for n,(t,b) in enumerate(raw[:24]):
-        im=Image.open(io.BytesIO(b)).convert("RGB").crop(box); im.thumbnail((620,620)); f=io.BytesIO(); im.save(f,"JPEG",quality=85); e=base64.b64encode(f.getvalue()).decode()
-        out.write(f"@@SHOT f{n:02d}\n"); out.writelines(e[k:k+4000]+"\n" for k in range(0,len(e),4000)); out.write("@@END\n")
-sh("shell wm density 420"); sh("shell wm size 1812x2176"); time.sleep(6); shot("90_fold")
-sh("shell wm size 840x2260"); sh("shell wm density 480"); time.sleep(6); shot("91_cover")
-print("gfx",sh(f"shell dumpsys gfxinfo {P} | grep -E 'Total frames|Janky|50th|90th'"))
-out.flush(); print("UICRASH:\n",sh("logcat -d -b crash")[:6000])
+import sqlite3, sys; sys.path.insert(0,".ci"); import seed
+D=f"/data/data/{P}/databases"
+def pull():
+    sh(f"shell am force-stop {P}"); subprocess.run("rm -f /tmp/u.db*",shell=True)
+    for x in ("","-wal","-shm"): sh(f"pull {D}/ubertracker.db{x} /tmp/u.db{x}")
+    return sqlite3.connect("/tmp/u.db")
+def push(db):
+    db.commit(); db.execute("pragma wal_checkpoint(truncate)"); db.execute("pragma journal_mode=delete"); db.commit(); db.close()
+    own=sh(f"shell stat -c %u:%g {D}"); sh(f"shell rm -f {D}/ubertracker.db-wal {D}/ubertracker.db-shm"); sh(f"push /tmp/u.db {D}/ubertracker.db"); sh(f"shell chown {own} {D}/ubertracker.db"); sh(f"shell restorecon {D}/ubertracker.db")
+now=int(time.time()*1000)
+# 1. upgrade keeps old data
+sh(main); time.sleep(7); db=pull()
+print("old version",db.execute("pragma user_version").fetchone())
+db.execute("insert into offers(timestampMs,fare,pickupMiles,pickupMinutes,tripMiles,tripMinutes,dropoffZone,verdict,accepted,acceptedAtMs,tip,source) values(?,18.5,1,4,8,20,'austin','ACCEPT',1,?,2,'OCR')",(now-3*86400000,now-3*86400000))
+db.execute("insert into zones(key,label,keywords,custom,samples) values('austin','Austin','',0,3)")
+push(db); print("upgrade",sh("install -r -g app/build/outputs/apk/debug/app-debug.apk"))
+sh(main); time.sleep(7); shot("01_dash"); tap("Ride History"); time.sleep(3); shot("02_old_ride"); db=pull()
+print("new version",db.execute("pragma user_version").fetchone(),"offers",db.execute("select fare,tip,accepted,dropoffZone,pickupArea from offers").fetchall(),"zones",db.execute("select key from zones").fetchall())
+# 2. recording while online
+sh(main); time.sleep(5); tap("I'm Online"); tap("AGREE"); tap("CONTINUE WITHOUT"); tap("Start now","Start"); time.sleep(2); sh(cal)
+for k in range(40): sh(f"emu geo fix {-97.74+k*0.0009:.5f} 30.27"); time.sleep(1.6)
+sh("shell input keyevent BACK"); time.sleep(2); tap("Ride History"); time.sleep(4); shot("03_live"); tap("Dashboard"); tap("I'm Offline"); time.sleep(3); db=pull()
+print("recorded shifts",db.execute("select (endMs-startMs)/1000 from shifts").fetchall(),"points",db.execute("select count(*),sum(newStretch) from track_points").fetchall(),"offers",db.execute("select fare,pickupArea,dropoffArea,lat,lon,accepted from offers").fetchall(),"buckets",db.execute("select * from hour_buckets").fetchall())
+# 3. a full evening
+print("seeded points",seed.shift(db,now-86400000*1-3*3600000)); db.execute("delete from shifts where id=1"); push(db)
+sh(main); time.sleep(5); tap("Ride History"); time.sleep(3); shot("04_history")
+tap(".*27.40.*"); time.sleep(2); shot("05_ride"); tap("Declined.*"); time.sleep(1); 
+x=ui(); m=re.search(r'text="DECLINED"[^>]*?bounds="\[(\d+),(\d+)\]',x); 
+if m: sh(f"shell input tap {int(m.group(1))+20} {int(m.group(2))+10}"); time.sleep(2)
+shot("06_declined"); tap("Accepted.*"); time.sleep(1); shot("07_accepted")
+sh("shell wm density 420"); sh("shell wm size 2176x1812"); time.sleep(7); shot("08_fold"); sh("shell wm size 840x2260"); sh("shell wm density 480"); time.sleep(6); shot("09_cover"); sh("shell wm size 2400x1080"); sh("shell wm density 420"); time.sleep(6); shot("10_side")
+sh("shell wm size reset"); sh("shell wm density reset"); time.sleep(5); tap("Dashboard"); time.sleep(1)
+sh("shell input swipe 500 1700 500 500 300"); time.sleep(2); shot("11_dash_mid")
+for _ in range(6): sh("shell input swipe 500 1800 500 400 200")
+time.sleep(2); shot("12_dash_end")
+x=ui(); print("leftovers",[t for t in ("Zones","Export","Offer area","telemetry") if t in x])
+print("shortcut",sh(f"shell dumpsys shortcut {P} | grep -c calibrate"))
+out.flush(); print("UICRASH:\n",sh("logcat -d -b crash")[:6000]); print("ERR",sh(f"logcat -d *:E | grep -iE 'room|sqlite|ubertracker' | tail -8"))

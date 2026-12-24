@@ -7,7 +7,13 @@ import com.ubertracker.drivers.engine.GeoPoint
 import com.ubertracker.drivers.engine.HourBucket
 import com.ubertracker.drivers.engine.OfferSample
 import com.ubertracker.drivers.engine.ParsedOffer
+import com.ubertracker.drivers.engine.RideRecord
+import com.ubertracker.drivers.engine.Shift
+import com.ubertracker.drivers.engine.ShiftAssembler
 import com.ubertracker.drivers.engine.ShiftClock
+import com.ubertracker.drivers.engine.ShiftRoute
+import com.ubertracker.drivers.engine.ShiftRouteBuilder
+import com.ubertracker.drivers.engine.TrackPoint
 import com.ubertracker.drivers.engine.Verdict
 import com.ubertracker.drivers.engine.Zone
 import java.time.Instant
@@ -64,6 +70,7 @@ class TelemetryRepository(context: Context) {
                 fare = offer.fare, pickupMiles = offer.pickupMiles, pickupMinutes = offer.pickupMinutes,
                 tripMiles = offer.tripMiles, tripMinutes = offer.tripMinutes,
                 dropoffZone = dropoffZone, verdict = verdict.name,
+                pickupArea = offer.pickupArea, dropoffArea = offer.dropoffArea,
             ),
         )
     }
@@ -157,6 +164,45 @@ class TelemetryRepository(context: Context) {
         return fresh.size
     }
 
+    // ---- Shifts and routes ----
+
+    /** Starts a shift, or continues the last one after a short break. */
+    suspend fun startShift(nowMs: Long): Long {
+        db.shifts().deletePointsBefore(nowMs - HISTORY_MS)
+        val last = db.shifts().latest()
+        if (last != null && nowMs - last.endMs in 0..SAME_SHIFT_BREAK_MS) {
+            db.shifts().setEnd(last.id, nowMs)
+            return last.id
+        }
+        return db.shifts().insert(ShiftEntity(startMs = nowMs, endMs = nowMs))
+    }
+
+    suspend fun extendShift(id: Long, nowMs: Long) = db.shifts().setEnd(id, nowMs)
+
+    suspend fun addTrackPoint(shiftId: Long, p: TrackPoint) =
+        db.shifts().addPoint(TrackPointEntity(shiftId = shiftId, timeMs = p.timeMs, lat = p.at.lat, lon = p.at.lon, newStretch = p.newStretch))
+
+    suspend fun shiftHistory(): List<Shift> {
+        val labels = db.zones().all().associate { it.key to it.label }
+        val rides = db.offers().all().map { o ->
+            RideRecord(
+                o.id, o.timestampMs, o.fare, o.tip, o.pickupMiles, o.pickupMinutes, o.tripMiles, o.tripMinutes,
+                // Offers saved before 1.0.5 kept only the area name.
+                pickup = o.pickupArea ?: labels[o.originZone], dropoff = o.dropoffArea ?: labels[o.dropoffZone],
+                accepted = o.accepted, manual = o.source == SOURCE_MANUAL,
+                seenAt = if (o.lat != null && o.lon != null) GeoPoint(o.lat, o.lon) else null,
+            )
+        }
+        return ShiftAssembler.assemble(db.shifts().all().map { Shift(it.id, it.startMs, it.endMs) }, rides, clock)
+    }
+
+    suspend fun route(shift: Shift): ShiftRoute {
+        val points = shift.id?.let { id ->
+            db.shifts().points(id).map { TrackPoint(it.timeMs, GeoPoint(it.lat, it.lon), it.newStretch) }
+        }.orEmpty()
+        return ShiftRouteBuilder.build(points, shift.rides)
+    }
+
     suspend fun allOffers(): List<OfferEntity> = db.offers().all()
 
     companion object {
@@ -164,6 +210,7 @@ class TelemetryRepository(context: Context) {
         const val SOURCE_MANUAL = "MANUAL"
         private const val DAY_MS = 24 * 60 * 60_000L
         private const val HISTORY_MS = 120 * DAY_MS
+        private const val SAME_SHIFT_BREAK_MS = 60 * 60_000L
         private const val MAX_LEARN_MILES = 2.0
 
         private fun verdictOf(name: String) = runCatching { Verdict.valueOf(name) }.getOrDefault(Verdict.CHECK)

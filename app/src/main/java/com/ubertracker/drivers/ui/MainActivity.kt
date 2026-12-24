@@ -29,7 +29,6 @@ import com.ubertracker.drivers.BuildConfig
 import com.ubertracker.drivers.R
 import com.ubertracker.drivers.data.SessionManager
 import com.ubertracker.drivers.data.TelemetryRepository
-import com.ubertracker.drivers.data.ZonePackCodec
 import com.ubertracker.drivers.engine.CheatCodeEngine
 import com.ubertracker.drivers.engine.DemandLevelInput
 import com.ubertracker.drivers.engine.DemandPaceEstimator
@@ -60,6 +59,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var repository: TelemetryRepository
     private lateinit var location: LocationSource
     private lateinit var updater: AppUpdater
+    private lateinit var rideHistory: RideHistoryScreen
 
     /** What to do once a location permission answer arrives. */
     private var afterLocation: (() -> Unit)? = null
@@ -84,16 +84,6 @@ class MainActivity : ComponentActivity() {
         if (rearming) moveTaskToBack(true) // straight back to the driver app
     }
 
-    private val createCsv = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null) export(uri) { ZonePackCodec.encodeCsv(repository.allOffers()) }
-    }
-    private val createZonePack = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) export(uri) { ZonePackCodec.encodeZones(repository.zones()) }
-    }
-    private val openZonePack = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) import(uri)
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -101,8 +91,10 @@ class MainActivity : ComponentActivity() {
         repository = TelemetryRepository(this)
         location = LocationSource(this)
         updater = AppUpdater(this, lifecycleScope)
+        rideHistory = RideHistoryScreen(findViewById(R.id.history), repository, lifecycleScope)
         wire()
         showSettings()
+        showTab(savedInstanceState?.getBoolean(KEY_HISTORY) == true)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
@@ -110,10 +102,28 @@ class MainActivity : ComponentActivity() {
                         .collect { (on, uber) -> showOnline(on, uber) }
                 }
                 // Follows the HUD while online, so both always show the same numbers.
-                CaptureOverlayService.hudState.collect { showProgress() }
+                CaptureOverlayService.hudState.collect {
+                    showProgress()
+                    if (historyOpen) rideHistory.refresh()
+                }
             }
         }
         if (savedInstanceState == null) handle(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_HISTORY, historyOpen)
+    }
+
+    private val historyOpen: Boolean get() = findViewById<View>(R.id.history).visibility == View.VISIBLE
+
+    private fun showTab(history: Boolean) {
+        findViewById<View>(R.id.history).visibility = if (history) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.scroll).visibility = if (history) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.tab_history).isSelected = history
+        findViewById<View>(R.id.tab_dashboard).isSelected = !history
+        if (history) rideHistory.refresh()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -145,6 +155,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun scrollTo(id: Int) {
+        showTab(history = false)
         val scroll = findViewById<ScrollView>(R.id.scroll)
         scroll.post {
             val target = findViewById<View>(id)
@@ -174,7 +185,7 @@ class MainActivity : ComponentActivity() {
                 "What the app reads while you're online",
                 "• Your screen, only while your driver app is showing, to find the fare, miles, and minutes on offers. Pictures are thrown away right after reading.\n" +
                     "• Which app is in front, so reading pauses when your driver app isn't.\n" +
-                    "• Your location, to learn which areas pay you best. This continues while the app is in the background.\n\n" +
+                    "• Your location, to learn which areas pay you best and to draw your route in Ride History. This continues while the app is in the background.\n\n" +
                     "All of it stays on this device and stops when you tap I'm Offline. If you don't allow usage access, reading continues over any app.",
                 "Agree",
             ) {
@@ -218,13 +229,9 @@ class MainActivity : ComponentActivity() {
     private fun wire() {
         click(R.id.btn_online) { toggleOnline() }
         click(R.id.btn_save) { saveSettings() }
-        click(R.id.btn_calibrate) { startActivity(Intent(this, CalibrationActivity::class.java)) }
+        click(R.id.tab_dashboard) { showTab(history = false) }
+        click(R.id.tab_history) { showTab(history = true) }
         click(R.id.btn_home_here) { withLocation(::saveHome) }
-        click(R.id.btn_zone_add) { addZone() }
-        click(R.id.btn_export_csv) { createCsv.launch("offers.csv") }
-        click(R.id.btn_export_zones) { createZonePack.launch("zone-pack.json") }
-        // Some file apps label JSON as plain text or as an unknown type.
-        click(R.id.btn_import_zones) { openZonePack.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }
         click(R.id.btn_update) { updater.check() }
         label(R.id.version_text).text = "Version ${BuildConfig.VERSION_NAME}. The app goes online only when you tap this button."
         click(R.id.btn_calc_log) { logManual() }
@@ -280,11 +287,11 @@ class MainActivity : ComponentActivity() {
             }
             label(R.id.coach_detail).text =
                 if (live == null) "Go online to get advice on where to wait." else "Advice starts after 5 minutes without a trip."
-            showZones(t.zones, ZoneAndDestinationEngine(t.zones, t.samples), config)
+            showTraps(t.zones, ZoneAndDestinationEngine(t.zones, t.samples), config)
         }
     }
 
-    private fun showZones(zones: List<Zone>, stats: ZoneAndDestinationEngine, config: DriverConfig) {
+    private fun showTraps(zones: List<Zone>, stats: ZoneAndDestinationEngine, config: DriverConfig) {
         val engine = CheatCodeEngine(stats, config)
         val tagged = zones.groupBy { engine.dropoffTag(it) }
         fun names(tag: DropoffTag) = tagged[tag].orEmpty().take(6).joinToString(", ") { z ->
@@ -295,13 +302,6 @@ class MainActivity : ComponentActivity() {
         label(R.id.trap_text).text =
             if (lines.isEmpty()) "Learning. An area is rated after ${ZoneAndDestinationEngine.MIN_WAITS} of your own waits there."
             else lines.joinToString("\n")
-        label(R.id.zone_stats).text =
-            if (stats.scores.isEmpty()) "Learning. A zone is ranked after ${ZoneAndDestinationEngine.MIN_OFFERS} offers and ${ZoneAndDestinationEngine.MIN_WAITS} waits there."
-            else stats.scores.take(6).joinToString("\n") {
-                "${it.zone.label}: $${it.expectedHourly.roundToInt()}/hr · ${it.averageWaitMinutes.roundToInt()} min wait · ${it.offers} offers"
-            }
-        label(R.id.zone_list).text =
-            if (zones.isEmpty()) "No zones yet." else "Your zones: " + zones.take(12).joinToString(", ") { it.label }
     }
 
     // ---- Calculator ----
@@ -389,61 +389,6 @@ class MainActivity : ComponentActivity() {
         toast("Destination saved")
     }
 
-    // ---- Zones and files ----
-
-    private fun addZone() {
-        val name = field(R.id.zone_name).text.toString().trim()
-        if (name.isEmpty()) return toast("Give the zone a name first.")
-        val words = field(R.id.zone_keywords).text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-        withLocation { here ->
-            lifecycleScope.launch {
-                withContext(Dispatchers.IO) { repository.addCustomZone(name, words, here) }
-                field(R.id.zone_name).text.clear()
-                field(R.id.zone_keywords).text.clear()
-                toast("Zone added")
-                showProgress()
-            }
-        }
-    }
-
-    private fun export(uri: Uri, content: suspend () -> String) {
-        lifecycleScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    val bytes = content().toByteArray()
-                    contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) }
-                }.isSuccess
-            }
-            toast(if (ok) "Exported" else "The file could not be written.")
-        }
-    }
-
-    private fun import(uri: Uri) {
-        lifecycleScope.launch {
-            val message = withContext(Dispatchers.IO) {
-                try {
-                    val text = contentResolver.openInputStream(uri)!!.bufferedReader().use { r ->
-                        val buffer = CharArray(8192)
-                        val out = StringBuilder()
-                        while (out.length <= ZonePackCodec.MAX_IMPORT_CHARS) {
-                            val n = r.read(buffer)
-                            if (n < 0) break
-                            out.append(buffer, 0, n)
-                        }
-                        out.toString()
-                    }
-                    "Added ${repository.importZones(ZonePackCodec.decodeZones(text))} zones"
-                } catch (e: ZonePackCodec.BadZonePackException) {
-                    e.message!!
-                } catch (e: Exception) {
-                    "That file could not be opened."
-                }
-            }
-            toast(message)
-            showProgress()
-        }
-    }
-
     // ---- Helpers ----
 
     private fun withLocation(action: (GeoPoint) -> Unit) {
@@ -474,6 +419,7 @@ class MainActivity : ComponentActivity() {
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 
     companion object {
+        private const val KEY_HISTORY = "history"
         const val ACTION_CALCULATOR = "com.ubertracker.drivers.CALCULATOR"
         const val ACTION_DESTINATION = "com.ubertracker.drivers.DESTINATION"
         const val ACTION_REARM = "com.ubertracker.drivers.REARM"

@@ -9,8 +9,4 @@
         <TextView style="@style/Section" android:text="Drop-off traps" />
         <TextView android:id="@+id/trap_text" style="@style/Body" android:text="" />
     </LinearLayout>
-    <LinearLayout style="@style/Card">
-        <TextView style="@style/Section" android:text="Zone telemetry" />
-        <TextView android:id="@+id/zone_stats" style="@style/Body" android:text="" />
-    </LinearLayout>
 </merge>

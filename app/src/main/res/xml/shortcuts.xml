@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hold the app icon to reach calibration, which has no button in the app. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="calibrate" android:enabled="true" android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/calibrate">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetClass="com.ubertracker.drivers.ui.CalibrationActivity" android:targetPackage="com.ubertracker.drivers" />
+    </shortcut>
+</shortcuts>
