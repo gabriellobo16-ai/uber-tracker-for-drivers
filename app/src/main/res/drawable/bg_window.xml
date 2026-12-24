@@ -1,10 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The artwork's light: teal from the top left, violet across, magenta and amber from the bottom right. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item><color android:color="@color/ink" /></item>
     <item>
         <shape android:shape="rectangle">
-            <gradient android:type="radial" android:centerX="0.15" android:centerY="0.05" android:gradientRadius="420dp"
-                android:startColor="#3000E676" android:endColor="#0000E676" />
+            <gradient android:angle="315" android:startColor="#14284C" android:centerColor="#17133C" android:endColor="#2E1238" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:type="radial" android:centerX="0" android:centerY="0" android:gradientRadius="420dp"
+                android:startColor="#8C2098B5" android:endColor="#002098B5" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:type="radial" android:centerX="1" android:centerY="0.35" android:gradientRadius="380dp"
+                android:startColor="#405B3FB0" android:endColor="#005B3FB0" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:type="radial" android:centerX="1" android:centerY="1" android:gradientRadius="460dp"
+                android:startColor="#80AA3A6D" android:endColor="#00AA3A6D" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:type="radial" android:centerX="1" android:centerY="1" android:gradientRadius="190dp"
+                android:startColor="#73F5A051" android:endColor="#00F5A051" />
         </shape>
     </item>
 </layer-list>

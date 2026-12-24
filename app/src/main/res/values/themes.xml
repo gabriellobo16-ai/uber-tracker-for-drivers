@@ -1,14 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.UberTracker" parent="@android:style/Theme.Material.NoActionBar">
+    <style name="Theme.UberTracker" parent="Theme.UberTracker.Base" />
+
+    <style name="Theme.UberTracker.Base" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:colorPrimary">@color/ink</item>
         <item name="android:colorAccent">@color/neon_green</item>
         <item name="android:windowBackground">@drawable/bg_window</item>
-        <item name="android:colorBackgroundFloating">#1A222C</item>
+        <item name="android:colorBackgroundFloating">@color/floating</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
-        <item name="android:statusBarColor">@color/ink</item>
-        <item name="android:navigationBarColor">@color/ink</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
     <style name="Card">
@@ -47,7 +49,7 @@
         <item name="android:paddingEnd">14dp</item>
         <item name="android:textSize">16sp</item>
         <item name="android:textColor">@color/text_primary</item>
-        <item name="android:textColorHint">#80C3CDD8</item>
+        <item name="android:textColorHint">#80CBCDE8</item>
         <item name="android:maxLines">1</item>
     </style>
     <style name="Action">
